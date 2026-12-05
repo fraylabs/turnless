@@ -1,0 +1,13 @@
+<!doctype html>
+<title>Click resize parent</title>
+<iframe id="frame" src="click-shrink.fixture.html" style="width:1200px;height:900px;border:0"></iframe><output id="result">WAIT</output>
+<script>
+const frame=document.getElementById('frame'), out=document.getElementById('result');
+window.addEventListener('message',event=>{
+ if(event.data.stage==='prepared') { frame.style.height='820px'; setTimeout(()=>frame.contentWindow.postMessage('resize-complete','*'),100); }
+ if(event.data.stage==='result') {
+   const d=event.data;
+   out.textContent=d.before.reason==='target_covered' && d.moved.scrolled && d.stable.stable && Number.isFinite(d.after.x) && Number.isFinite(d.after.y) && d.covered.reason==='target_covered' && d.replaced.reason==='target_detached' ? 'PASS' : JSON.stringify(d);
+ }
+});
+</script>

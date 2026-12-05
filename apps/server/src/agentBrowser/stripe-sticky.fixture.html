@@ -1,0 +1,19 @@
+<!doctype html>
+<title>Stripe-style sticky footer</title>
+<style>html,body{margin:0} main{height:1400px} footer{position:fixed;bottom:0;left:0;right:0;height:64px;background:white;display:flex;align-items:center;justify-content:flex-end;padding-right:24px} button{width:120px;height:40px}@media(max-height:850px){button{height:24px}}</style>
+<main><label><input type="radio" name="purpose">Powering an integration you built</label></main><footer><button id="target">Continue</button></footer>
+<script type="module">
+import {clickAt, resolvePreparedClick, waitForPreparedLayout} from './extension/page.js';
+document.querySelector('input').checked=true;
+const target=document.getElementById('target'), rect=target.getBoundingClientRect();
+const prepared=clickAt(rect.left+rect.width/2,rect.top+rect.height-5,'left',true,[],true);
+window.parent.postMessage({stage:'prepared',prepared},'*');
+window.addEventListener('message',async event=>{
+ if(event.data!=='resize-complete')return;
+ await waitForPreparedLayout();const moved=resolvePreparedClick();
+ const box=target.getBoundingClientRect(),cover=document.createElement('div');
+ Object.assign(cover.style,{position:'fixed',left:box.left+'px',top:box.top+'px',width:box.width+'px',height:box.height+'px',zIndex:'9999'});document.body.append(cover);
+ const covered=resolvePreparedClick();cover.remove();target.replaceWith(target.cloneNode(true));const replaced=resolvePreparedClick();
+ window.parent.postMessage({stage:'result',moved,covered,replaced},'*');
+});
+</script>

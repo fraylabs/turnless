@@ -1,0 +1,32 @@
+{
+  "apple": {
+    "accountRef": "example-apple-account",
+    "vaultPaths": {
+      "email": "/example/apple/account-email",
+      "password": "/example/apple/account-password"
+    },
+    "codes": {
+      "connection": "example-apple-codes-connection",
+      "inboxId": "inbox_example_01",
+      "sender": "codes@example.apple.com",
+      "subject": "Example sign-in code"
+    }
+  },
+  "stripe": {
+    "accountRef": "example-stripe-account",
+    "cliProfile": "example-test-profile",
+    "vaultPaths": {
+      "email": "/example/stripe/ops-email",
+      "password": "/example/stripe/ops-password",
+      "totpSecret": "/example/stripe/ops-totp-secret",
+      "accountId": "/example/stripe/account-id-test",
+      "testKey": "/example/stripe/secret-key-test"
+    }
+  },
+  "apiKeys": {
+    "example-anthropic-key": {
+      "vaultPath": "/example/prod/ANTHROPIC_API_KEY",
+      "target": { "kind": "app-window", "processName": "Turnless" }
+    }
+  }
+}

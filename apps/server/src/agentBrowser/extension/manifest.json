@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Turnless",
+  "version": "1.0.0",
+  "description": "Lets Turnless open its agents' tabs in one window, keep each tab on its site, and show and act on that tab for the agent.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsp82V/6XBwootWjs99ZlktSNpJfiU0OFQfef2IORRtyftBOx/8azQMKGr+tnpRJJa94OPpYdJok9yob67u7+bmCpmmi6UexfEsuGr6cYJBUILIDoX2qTmZkZ+Pg4DYMdGAJuAj8EweNZ80YHWkbvyXHcwQfczzbGeJ7O2hIhs3NcRc7bTFHV7LQi7KFhWkowYwOJnMPwY8TXG3yvC5jOXDOQ3Dt3oBknkWad9j5KSaqDNYuJohlIzLdKVu7I3NN6gNe1YAMfF0/fpsgoQo4GDdctzWXSxex5hAechSNDIpOvx/vO7q3DTEf3Xmwf/GdQ9k3LaiRTnDhf+Ox78oFNzQIDAQAB",
+  "permissions": [
+    "tabs",
+    "debugger",
+    "tabGroups",
+    "declarativeNetRequest",
+    "downloads",
+    "storage",
+    "scripting",
+    "webNavigation",
+    "webRequest",
+    "alarms",
+    "cookies"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "bg.js", "type": "module" }
+}

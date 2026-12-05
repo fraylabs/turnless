@@ -1,0 +1,233 @@
+/*
+ * Agent characters. Transform and opacity only, so every animation stays on the
+ * compositor. Only live characters move; portraits are still. Loops are slow (4s
+ * or longer) and move at least 1.5 CSS px at sidebar size (1 px = 1.2 units at
+ * 20px). Waiting on you waves on arrival and then every 20s; the badge pops once.
+ * Stuck is a still tilt. Reduced motion, and a hidden or background window, stop
+ * the loops.
+ */
+.tl-char {
+  overflow: visible;
+  --tl-char-bob: -1.9px;
+  --tl-char-glance: 1.9px;
+}
+.tl-char[data-tier="large"] {
+  --tl-char-bob: -0.9px;
+  --tl-char-glance: 0.8px;
+}
+.tl-char * {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.tl-char-body {
+  transform-origin: 50% 100%;
+}
+.tl-char-ring {
+  stroke: var(--tl-char-ring, var(--color-background));
+  stroke-width: 1.6px;
+  paint-order: stroke;
+}
+
+/* Working: a slow bob and a glance; from 40px a spark circles it. */
+.tl-char[data-mode="live"][data-state="working"] .tl-char-body {
+  animation: tl-char-bob 4s ease-in-out infinite;
+  animation-delay: var(--tl-char-phase, 0s);
+}
+.tl-char[data-mode="live"][data-state="working"] .tl-char-eyes {
+  animation: tl-char-glance 6s ease-in-out infinite;
+  animation-delay: var(--tl-char-phase, 0s);
+}
+.tl-char[data-mode="live"][data-state="working"] .tl-char-eye {
+  animation: tl-char-blink 5s ease-in-out infinite;
+  animation-delay: var(--tl-char-phase, 0s);
+}
+.tl-char-orbit {
+  transform-box: view-box;
+  transform-origin: 12px 13.5px;
+  animation: tl-char-orbit 4s linear infinite;
+  animation-delay: var(--tl-char-phase, 0s);
+}
+
+/* Waiting on you: a wave on arrival, then again every 20s; the badge pops in once. */
+.tl-char-hand {
+  transform-origin: 50% 100%;
+  animation: tl-char-wave 20s ease-in-out infinite;
+}
+.tl-char[data-state="needs-you"] .tl-char-badge {
+  animation: tl-char-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) 1;
+}
+
+/* Finished: one hop and a sparkle, then rest. */
+.tl-char[data-celebrate] .tl-char-body {
+  animation: tl-char-hop 0.9s cubic-bezier(0.3, 1.4, 0.5, 1) 1;
+}
+.tl-char-sparkle {
+  opacity: 0;
+}
+.tl-char[data-celebrate] .tl-char-sparkle {
+  animation: tl-char-sparkle 1.6s ease-out 1;
+}
+
+@keyframes tl-char-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(var(--tl-char-bob));
+  }
+}
+@keyframes tl-char-glance {
+  0%,
+  30%,
+  100% {
+    transform: translateX(0);
+  }
+  40%,
+  55% {
+    transform: translateX(calc(var(--tl-char-glance) * -1));
+  }
+  65%,
+  85% {
+    transform: translateX(var(--tl-char-glance));
+  }
+}
+@keyframes tl-char-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.12);
+  }
+}
+@keyframes tl-char-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes tl-char-wave {
+  0%,
+  8%,
+  100% {
+    transform: rotate(0deg);
+  }
+  1.5%,
+  4.5% {
+    transform: rotate(-24deg);
+  }
+  3%,
+  6% {
+    transform: rotate(18deg);
+  }
+}
+@keyframes tl-char-pop {
+  0% {
+    transform: scale(0.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes tl-char-hop {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  25% {
+    transform: translateY(0.6px) scale(1.06, 0.92);
+  }
+  55% {
+    transform: translateY(-3.6px) scale(0.96, 1.05);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes tl-char-sparkle {
+  0% {
+    opacity: 0;
+    transform: scale(0.4) rotate(0deg);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.1) rotate(30deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.8) rotate(70deg);
+  }
+}
+
+[data-turnless-inactive] .tl-char[data-state="working"] *,
+[data-turnless-inactive] .tl-char-hand,
+[data-turnless-inactive] .tl-char-orbit {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tl-char *,
+  .tl-char-orbit {
+    animation: none !important;
+  }
+}
+
+/* First run: the welcome dialog steps back, then the new owner arrives in the sidebar. */
+[data-turnless-welcome-leaving] [data-turnless-welcome] {
+  opacity: 0;
+  transform: scale(0.98);
+  transition:
+    opacity 180ms ease-out,
+    transform 180ms ease-out;
+}
+.tl-arrive {
+  animation: tl-arrive-row 220ms ease-out 60ms both;
+}
+.tl-arrive .tl-char {
+  animation: tl-arrive-bounce 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 280ms both;
+}
+@keyframes tl-arrive-row {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes tl-arrive-bounce {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-arrive,
+  .tl-arrive .tl-char {
+    animation: none !important;
+  }
+}
+
+/* Inbox actions crossfade the button label between states. */
+.tl-label-swap {
+  animation: tl-label-swap 120ms ease-out both;
+}
+@keyframes tl-label-swap {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-label-swap {
+    animation: none;
+  }
+}

@@ -1,0 +1,13 @@
+t3-resource-monitor 0.1.0
+
+Observed source metadata:
+- source: native/resource-monitor/Cargo.toml
+- declared license: MIT
+- package publish: false
+- packaged resource: Contents/Resources/resource-monitor/t3-resource-monitor
+
+The source tree has no standalone native/resource-monitor/LICENSE file. The
+binary is statically linked against the Rust dependency graph in
+native/resource-monitor/Cargo.lock. See PROVENANCE.json for hashes and
+transitive-source notice status. This preserves observations only; it does not
+assert a redistribution conclusion.

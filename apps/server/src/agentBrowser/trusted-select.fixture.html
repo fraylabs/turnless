@@ -1,0 +1,20 @@
+<!doctype html><title>Trusted native selection</title>
+<form id="sample-form"><select id="choice"><option>Alpha</option><option>Beta</option><option>Gamma</option></select><button type="submit">Send</button></form>
+<select id="extra"><option>Choose</option><option hidden>Hidden</option><option disabled>Disabled</option></select>
+<select id="long"><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option></select>
+<select id="size" size="3"><option>Size One</option><option>Size Two</option><option>Size Three</option></select>
+<select id="groups"><option>Visible</option><optgroup hidden label="hidden"><option>Hidden group</option></optgroup><optgroup disabled label="disabled"><option>Disabled group</option></optgroup></select>
+<select id="duplicate"><option>Same</option><option>Same</option></select>
+<select id="multi" multiple><option>A</option><option>B</option></select>
+<fieldset disabled><select id="disabled"><option>Disabled</option></select></fieldset>
+<div id="shadow"></div><div id="ordinary">Ordinary</div><iframe id="frame"></iframe>
+<div id="list" role="listbox"><div role="option" aria-selected="true">One</div><div role="option" aria-selected="false"><span>Two</span></div></div>
+<script type="module">
+import * as helpers from './extension/page.js';
+window.fixtureHelpers = helpers;
+document.querySelector('#shadow').attachShadow({mode:'open'}).innerHTML = '<select><option>One</option><option>Shadow pick</option></select>'; 
+window.fixtureEvents = [];
+window.fixtureSubmitted = false; document.querySelector("#sample-form").addEventListener("submit", e => { e.preventDefault(); window.fixtureSubmitted = true; });
+document.querySelector('#list').addEventListener('click', e => { const option=e.target.closest('[role=option]'); if (!option) return; window.fixtureEvents.push({trusted:e.isTrusted}); for (const node of document.querySelectorAll('#list [role=option]')) node.setAttribute('aria-selected', node === option ? 'true' : 'false'); });
+document.querySelector('select').addEventListener('change', e => window.fixtureEvents.push({trusted:e.isTrusted}));
+</script>

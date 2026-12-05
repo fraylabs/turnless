@@ -1,0 +1,16 @@
+{
+  "name": "@turnless/desktop-modules",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "test": "node ../scripts/check-turnless-hardcoding.mjs && python3 laws/check.py && python3 laws/model-on-send/check.py && python3 laws/model-save/check.py && node --test test/*.test.mjs",
+    "test:laws": "python3 laws/check.py && node --test test/task-laws.test.mjs"
+  },
+  "dependencies": {
+    "@turnless/board-engine": "file:vendor/board.tgz",
+    "effect": "4.0.0-beta.103"
+  },
+  "copyright": "Copyright (c) 2026 BRAIN TRUST PRIVATE LIMITED (Fray)"
+}

@@ -1,0 +1,99 @@
+{
+  "schema": 2,
+  "scope": "Turnless source and macOS preview dependency notices",
+  "npmInventory": "npm-inventory.json",
+  "nativeInventory": "rust-inventory.json",
+  "supplements": "supplemental-inventory.json",
+  "metadataCoverage": "metadata-provenance.json",
+  "retainedSupplementSources": [
+    {
+      "path": "fff-node-0.9.4-LICENSE",
+      "package": "@ff-labs/fff-node",
+      "version": "0.9.4",
+      "source_url": "https://raw.githubusercontent.com/dmtrKovalenko/fff/v0.9.4/LICENSE",
+      "source_sha256": "f8264de82db188dc08a5711d7e348dc08c33db14f79bb587ccb42616fd694ee81"
+    },
+    {
+      "path": "msgpackr-extract-darwin-arm64-3.0.4-LICENSE",
+      "package": "@msgpackr-extract/msgpackr-extract-darwin-arm64",
+      "version": "3.0.4",
+      "source_url": "https://raw.githubusercontent.com/kriszyp/msgpackr-extract/v3.0.4/LICENSE",
+      "source_sha256": "d00470775464c789c7ac04cfba3bf1b79ef149790eb72556d1c51d8f50c8e7f3"
+    },
+    {
+      "path": "opencode-sdk-1.15.13-LICENSE",
+      "package": "@opencode-ai/sdk",
+      "version": "1.15.13",
+      "source_url": "https://raw.githubusercontent.com/anomalyco/opencode/v1.15.13/LICENSE",
+      "source_sha256": "625f0f619133f89bbbb2abe37369613dfa1885eba1e50d02170deb62bb42cb6b"
+    },
+    {
+      "path": "pierre-theming-0.0.2-LICENSE.md",
+      "package": "@pierre/theming",
+      "version": "0.0.2",
+      "source_url": "https://raw.githubusercontent.com/pierrecomputer/pierre/main/packages/theming/LICENSE.md",
+      "source_sha256": "13d92be18d5ceac526f33cc96b6902a14d168f3e1d4b16be738f0fa70da7fe98",
+      "qualification": "upstream main; npm package declares Apache-2.0 but omits its declared LICENSE.md"
+    },
+    {
+      "path": "ffi-rs-darwin-arm64-1.3.2-LICENSE",
+      "package": "@yuuang/ffi-rs-darwin-arm64",
+      "version": "1.3.2",
+      "source_url": "https://raw.githubusercontent.com/zhangyuang/node-ffi-rs/master/LICENSE",
+      "source_sha256": "f5fda10980332bc716e0e8af9c01fe0aa548bb416d9cf729c590f5bbd4404742",
+      "qualification": "platform package has no repository/ref metadata; project master text"
+    },
+    {
+      "path": "glob-to-regexp-0.4.1-LICENSE",
+      "package": "glob-to-regexp",
+      "version": "0.4.1",
+      "source_url": "https://raw.githubusercontent.com/fitzgen/glob-to-regexp/v0.4.1/README.md#license",
+      "source_sha256": "derived from exact package README license section"
+    },
+    {
+      "path": "lru_map-0.4.1-LICENSE",
+      "package": "lru_map",
+      "version": "0.4.1",
+      "source_url": "https://raw.githubusercontent.com/rsms/js-lru/master/README.md",
+      "source_sha256": "derived from exact package README license section"
+    },
+    {
+      "path": "type-fest-2.19.0-license-mit",
+      "package": "type-fest",
+      "version": "2.19.0",
+      "source_url": "https://raw.githubusercontent.com/sindresorhus/type-fest/v2.19.0/license-mit",
+      "source_sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
+    },
+    {
+      "path": "type-fest-2.19.0-license-cc0",
+      "package": "type-fest",
+      "version": "2.19.0",
+      "source_url": "https://raw.githubusercontent.com/sindresorhus/type-fest/v2.19.0/license-cc0",
+      "source_sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+    },
+    {
+      "path": "native-rust-sysinfo-0.39.3-LICENSE",
+      "package": "sysinfo",
+      "version": "0.39.3",
+      "source_url": "local Cargo registry source cache",
+      "source_file": "LICENSE",
+      "source_sha256": "1f14f9ce70a5fdedab449bb32cd7d3f20e6e9d18c2a2b74221fc203db8684d43"
+    },
+    {
+      "path": "native-rust-serde-1.0.228-LICENSE-MIT",
+      "package": "serde",
+      "version": "1.0.228",
+      "source_url": "local Cargo registry source cache",
+      "source_file": "LICENSE-MIT",
+      "source_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "native-rust-serde-json-1.0.150-LICENSE-MIT",
+      "package": "serde_json",
+      "version": "1.0.150",
+      "source_url": "local Cargo registry source cache",
+      "source_file": "LICENSE-MIT",
+      "source_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+Turnless
+Copyright 2026 BRAIN TRUST PRIVATE LIMITED (trading as Fray)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes T3 Code, Copyright (c) 2026 T3 Tools Inc.,
+licensed under the MIT License (see T3-LICENSE).
+
+The browser input implementation includes adaptations of Playwright 1.60.0,
+Copyright (c) Microsoft Corporation, licensed under Apache License 2.0
+(see turnless/notices/playwright-1.60.0-LICENSE and
+turnless/notices/npm/playwright-core%401.60.0/NOTICE for its Puppeteer notice).
+
+It also includes third-party software under their own licences; see
+THIRD_PARTY_NOTICES.md and turnless/notices/.
+
+"Turnless" and the Turnless logo are trademarks of BRAIN TRUST PRIVATE LIMITED.
+The Apache License does not grant permission to use them; see TRADEMARKS.md.

@@ -1,0 +1,16 @@
+/* Thin overlay scrollbars for Turnless boards and lists. */
+.tl-thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--color-muted-foreground) 35%, transparent) transparent;
+}
+.tl-thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.tl-thin-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-muted-foreground) 35%, transparent);
+}
+.tl-thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}

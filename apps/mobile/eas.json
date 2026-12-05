@@ -1,0 +1,88 @@
+{
+  "cli": {
+    "version": ">= 18.4.0",
+    "appVersionSource": "remote",
+    "promptToConfigurePushNotifications": false
+  },
+  "build": {
+    "development": {
+      "corepack": true,
+      "env": {
+        "APP_VARIANT": "development",
+        "NODE_OPTIONS": "--max-old-space-size=4096",
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "501275532448-3o9s8fn3uav1mg1f170mdjm9va4a69tu.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME": "com.googleusercontent.apps.501275532448-3o9s8fn3uav1mg1f170mdjm9va4a69tu",
+        "EXPO_PUBLIC_TURNLESS_ACCOUNTS_URL": "https://accounts.turnless.sh"
+      },
+      "channel": "development",
+      "developmentClient": true,
+      "distribution": "internal"
+    },
+    "preview": {
+      "corepack": true,
+      "env": {
+        "APP_VARIANT": "preview",
+        "NODE_OPTIONS": "--max-old-space-size=4096",
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "501275532448-3o9s8fn3uav1mg1f170mdjm9va4a69tu.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME": "com.googleusercontent.apps.501275532448-3o9s8fn3uav1mg1f170mdjm9va4a69tu",
+        "EXPO_PUBLIC_TURNLESS_ACCOUNTS_URL": "https://accounts.turnless.sh"
+      },
+      "channel": "preview",
+      "environment": "preview",
+      "distribution": "internal"
+    },
+    "preview:dev": {
+      "corepack": true,
+      "env": {
+        "APP_VARIANT": "preview",
+        "MOBILE_VERSION_POLICY": "fingerprint",
+        "NODE_OPTIONS": "--max-old-space-size=4096",
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "501275532448-3o9s8fn3uav1mg1f170mdjm9va4a69tu.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME": "com.googleusercontent.apps.501275532448-3o9s8fn3uav1mg1f170mdjm9va4a69tu",
+        "EXPO_PUBLIC_TURNLESS_ACCOUNTS_URL": "https://accounts.turnless.sh"
+      },
+      "channel": "preview",
+      "environment": "preview",
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "turnless-testflight": {
+      "corepack": true,
+      "env": {
+        "APP_VARIANT": "production",
+        "TURNLESS_BUILD": "1",
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "501275532448-3o9s8fn3uav1mg1f170mdjm9va4a69tu.apps.googleusercontent.com",
+        "NODE_OPTIONS": "--max-old-space-size=4096"
+      },
+      "channel": "turnless-production",
+      "environment": "production",
+      "distribution": "store"
+    },
+    "production": {
+      "corepack": true,
+      "env": {
+        "APP_VARIANT": "production",
+        "NODE_OPTIONS": "--max-old-space-size=4096",
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "501275532448-3o9s8fn3uav1mg1f170mdjm9va4a69tu.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME": "com.googleusercontent.apps.501275532448-3o9s8fn3uav1mg1f170mdjm9va4a69tu",
+        "EXPO_PUBLIC_TURNLESS_ACCOUNTS_URL": "https://accounts.turnless.sh"
+      },
+      "channel": "production",
+      "environment": "production",
+      "autoIncrement": true
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6821586259"
+      },
+      "android": {
+        "track": "internal"
+      }
+    }
+  }
+}

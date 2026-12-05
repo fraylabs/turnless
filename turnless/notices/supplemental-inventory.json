@@ -1,0 +1,294 @@
+{
+  "schema": 1,
+  "packages": {
+    "@ff-labs/fff-bin-darwin-arm64@0.9.4": {
+      "qualification": "Exact upstream v0.9.4 project license supplements package-local omissions.",
+      "notices": [
+        {
+          "path": "fff-node-0.9.4-LICENSE",
+          "sha256": "f157b4c6e501e20a580f278b27907f54f893a2d6815e838c9ce54b62a9ed165a"
+        }
+      ]
+    },
+    "@ff-labs/fff-bin-darwin-x64@0.9.4": {
+      "qualification": "Exact upstream v0.9.4 project license supplements package-local omissions.",
+      "notices": [
+        {
+          "path": "fff-node-0.9.4-LICENSE",
+          "sha256": "f157b4c6e501e20a580f278b27907f54f893a2d6815e838c9ce54b62a9ed165a"
+        }
+      ]
+    },
+    "@ff-labs/fff-bin-linux-arm64-gnu@0.9.4": {
+      "qualification": "Exact upstream v0.9.4 project license supplements package-local omissions.",
+      "notices": [
+        {
+          "path": "fff-node-0.9.4-LICENSE",
+          "sha256": "f157b4c6e501e20a580f278b27907f54f893a2d6815e838c9ce54b62a9ed165a"
+        }
+      ]
+    },
+    "@ff-labs/fff-bin-linux-arm64-musl@0.9.4": {
+      "qualification": "Exact upstream v0.9.4 project license supplements package-local omissions.",
+      "notices": [
+        {
+          "path": "fff-node-0.9.4-LICENSE",
+          "sha256": "f157b4c6e501e20a580f278b27907f54f893a2d6815e838c9ce54b62a9ed165a"
+        }
+      ]
+    },
+    "@ff-labs/fff-bin-linux-x64-gnu@0.9.4": {
+      "qualification": "Exact upstream v0.9.4 project license supplements package-local omissions.",
+      "notices": [
+        {
+          "path": "fff-node-0.9.4-LICENSE",
+          "sha256": "f157b4c6e501e20a580f278b27907f54f893a2d6815e838c9ce54b62a9ed165a"
+        }
+      ]
+    },
+    "@ff-labs/fff-bin-linux-x64-musl@0.9.4": {
+      "qualification": "Exact upstream v0.9.4 project license supplements package-local omissions.",
+      "notices": [
+        {
+          "path": "fff-node-0.9.4-LICENSE",
+          "sha256": "f157b4c6e501e20a580f278b27907f54f893a2d6815e838c9ce54b62a9ed165a"
+        }
+      ]
+    },
+    "@ff-labs/fff-node@0.9.4": {
+      "qualification": "Exact upstream v0.9.4 project license supplements package-local omissions.",
+      "notices": [
+        {
+          "path": "fff-node-0.9.4-LICENSE",
+          "sha256": "f157b4c6e501e20a580f278b27907f54f893a2d6815e838c9ce54b62a9ed165a"
+        }
+      ]
+    },
+    "@msgpackr-extract/msgpackr-extract-darwin-arm64@3.0.4": {
+      "qualification": "Exact upstream v3.0.4 project license covers its platform packages.",
+      "notices": [
+        {
+          "path": "msgpackr-extract-darwin-arm64-3.0.4-LICENSE",
+          "sha256": "36bac611f29ad91595f3bf1e6cf890fee4775918c8741ebd2a4bdb1a689e3599"
+        }
+      ]
+    },
+    "@msgpackr-extract/msgpackr-extract-darwin-x64@3.0.4": {
+      "qualification": "Exact upstream v3.0.4 project license covers its platform packages.",
+      "notices": [
+        {
+          "path": "msgpackr-extract-darwin-arm64-3.0.4-LICENSE",
+          "sha256": "36bac611f29ad91595f3bf1e6cf890fee4775918c8741ebd2a4bdb1a689e3599"
+        }
+      ]
+    },
+    "@msgpackr-extract/msgpackr-extract-linux-arm64@3.0.4": {
+      "qualification": "Exact upstream v3.0.4 project license covers its platform packages.",
+      "notices": [
+        {
+          "path": "msgpackr-extract-darwin-arm64-3.0.4-LICENSE",
+          "sha256": "36bac611f29ad91595f3bf1e6cf890fee4775918c8741ebd2a4bdb1a689e3599"
+        }
+      ]
+    },
+    "@msgpackr-extract/msgpackr-extract-linux-x64@3.0.4": {
+      "qualification": "Exact upstream v3.0.4 project license covers its platform packages.",
+      "notices": [
+        {
+          "path": "msgpackr-extract-darwin-arm64-3.0.4-LICENSE",
+          "sha256": "36bac611f29ad91595f3bf1e6cf890fee4775918c8741ebd2a4bdb1a689e3599"
+        }
+      ]
+    },
+    "@napi-rs/keyring-darwin-arm64@1.3.0": {
+      "qualification": "License included in exact 1.3.0 parent package; platform package declares MIT.",
+      "notices": [
+        {
+          "path": "npm/%40napi-rs%2Fkeyring%401.3.0/LICENSE",
+          "sha256": "02965ed67e29f871a53f7a7afa593a0ddc8020f86ccce0faaf1aa59215b5269e"
+        }
+      ]
+    },
+    "@napi-rs/keyring-darwin-x64@1.3.0": {
+      "qualification": "License included in exact 1.3.0 parent package; platform package declares MIT.",
+      "notices": [
+        {
+          "path": "npm/%40napi-rs%2Fkeyring%401.3.0/LICENSE",
+          "sha256": "02965ed67e29f871a53f7a7afa593a0ddc8020f86ccce0faaf1aa59215b5269e"
+        }
+      ]
+    },
+    "@napi-rs/keyring-linux-arm64-gnu@1.3.0": {
+      "qualification": "License included in exact 1.3.0 parent package; platform package declares MIT.",
+      "notices": [
+        {
+          "path": "npm/%40napi-rs%2Fkeyring%401.3.0/LICENSE",
+          "sha256": "02965ed67e29f871a53f7a7afa593a0ddc8020f86ccce0faaf1aa59215b5269e"
+        }
+      ]
+    },
+    "@napi-rs/keyring-linux-arm64-musl@1.3.0": {
+      "qualification": "License included in exact 1.3.0 parent package; platform package declares MIT.",
+      "notices": [
+        {
+          "path": "npm/%40napi-rs%2Fkeyring%401.3.0/LICENSE",
+          "sha256": "02965ed67e29f871a53f7a7afa593a0ddc8020f86ccce0faaf1aa59215b5269e"
+        }
+      ]
+    },
+    "@napi-rs/keyring-linux-x64-gnu@1.3.0": {
+      "qualification": "License included in exact 1.3.0 parent package; platform package declares MIT.",
+      "notices": [
+        {
+          "path": "npm/%40napi-rs%2Fkeyring%401.3.0/LICENSE",
+          "sha256": "02965ed67e29f871a53f7a7afa593a0ddc8020f86ccce0faaf1aa59215b5269e"
+        }
+      ]
+    },
+    "@napi-rs/keyring-linux-x64-musl@1.3.0": {
+      "qualification": "License included in exact 1.3.0 parent package; platform package declares MIT.",
+      "notices": [
+        {
+          "path": "npm/%40napi-rs%2Fkeyring%401.3.0/LICENSE",
+          "sha256": "02965ed67e29f871a53f7a7afa593a0ddc8020f86ccce0faaf1aa59215b5269e"
+        }
+      ]
+    },
+    "@opencode-ai/sdk@1.15.13": {
+      "qualification": "Exact upstream v1.15.13 tag license.",
+      "notices": [
+        {
+          "path": "opencode-sdk-1.15.13-LICENSE",
+          "sha256": "d1a549bbb600032e0184f9e874d4d96cd951f26dcce6dbf1e1313c819a231dac"
+        }
+      ]
+    },
+    "@pierre/theming@0.0.2": {
+      "qualification": "Upstream project Apache2 text supplements 0.0.2 metadata; previously retrieved from upstream main, not represented as version-pinned.",
+      "notices": [
+        {
+          "path": "pierre-theming-0.0.2-LICENSE.md",
+          "sha256": "1bf735f56fd43def92635c527dd2bbe993e271bf330ca4882f0d3c18c539f83d"
+        }
+      ]
+    },
+    "@yuuang/ffi-rs-darwin-arm64@1.3.2": {
+      "qualification": "Platform metadata declares MIT; original project master license preserved, not represented as version-pinned.",
+      "notices": [
+        {
+          "path": "ffi-rs-darwin-arm64-1.3.2-LICENSE",
+          "sha256": "6612472916de325aea954c3daaeeb25c4f42cdc6238dabf93174fd0a28c3dc47"
+        }
+      ]
+    },
+    "@yuuang/ffi-rs-darwin-x64@1.3.2": {
+      "qualification": "Platform metadata declares MIT; original project master license preserved, not represented as version-pinned.",
+      "notices": [
+        {
+          "path": "ffi-rs-darwin-arm64-1.3.2-LICENSE",
+          "sha256": "6612472916de325aea954c3daaeeb25c4f42cdc6238dabf93174fd0a28c3dc47"
+        }
+      ]
+    },
+    "@yuuang/ffi-rs-linux-arm64-gnu@1.3.2": {
+      "qualification": "Platform metadata declares MIT; original project master license preserved, not represented as version-pinned.",
+      "notices": [
+        {
+          "path": "ffi-rs-darwin-arm64-1.3.2-LICENSE",
+          "sha256": "6612472916de325aea954c3daaeeb25c4f42cdc6238dabf93174fd0a28c3dc47"
+        }
+      ]
+    },
+    "@yuuang/ffi-rs-linux-arm64-musl@1.3.2": {
+      "qualification": "Platform metadata declares MIT; original project master license preserved, not represented as version-pinned.",
+      "notices": [
+        {
+          "path": "ffi-rs-darwin-arm64-1.3.2-LICENSE",
+          "sha256": "6612472916de325aea954c3daaeeb25c4f42cdc6238dabf93174fd0a28c3dc47"
+        }
+      ]
+    },
+    "@yuuang/ffi-rs-linux-x64-gnu@1.3.2": {
+      "qualification": "Platform metadata declares MIT; original project master license preserved, not represented as version-pinned.",
+      "notices": [
+        {
+          "path": "ffi-rs-darwin-arm64-1.3.2-LICENSE",
+          "sha256": "6612472916de325aea954c3daaeeb25c4f42cdc6238dabf93174fd0a28c3dc47"
+        }
+      ]
+    },
+    "@yuuang/ffi-rs-linux-x64-musl@1.3.2": {
+      "qualification": "Platform metadata declares MIT; original project master license preserved, not represented as version-pinned.",
+      "notices": [
+        {
+          "path": "ffi-rs-darwin-arm64-1.3.2-LICENSE",
+          "sha256": "6612472916de325aea954c3daaeeb25c4f42cdc6238dabf93174fd0a28c3dc47"
+        }
+      ]
+    },
+    "kubernetes-types@1.30.0": {
+      "qualification": "Exact publisher gitHead has no separate notice. Author Lyra Naeseth and Apache2 declaration preserved; full standard terms included. No upstream NOTICE file exists at that revision.",
+      "notices": [
+        {
+          "path": "metadata/kubernetes-types-1.30.0/package.json",
+          "sha256": "d739e00ea782895798cb23f2d7cc02e520701c03f3e300eccf50f510cd0a2773"
+        },
+        {
+          "path": "metadata/kubernetes-types-1.30.0/README.md",
+          "sha256": "341b28cbf81c108a678b05fc16fd072292936ac0edfe6c8311b8d873de50fed4"
+        },
+        {
+          "path": "standard/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ]
+    },
+    "lazy-val@1.0.5": {
+      "qualification": "Exact publisher gitHead has no separate notice. Author Vladimir Krivosheev and MIT declaration preserved; full standard terms included without inventing a copyright notice.",
+      "notices": [
+        {
+          "path": "metadata/lazy-val-1.0.5/package.json",
+          "sha256": "a642078ae0684963e5747e9499487a4c649c150bbddbfdfd8eb357bfcbf9c1c2"
+        },
+        {
+          "path": "metadata/lazy-val-1.0.5/readme.md",
+          "sha256": "87dd77cd27b045ab279f6f2c99acedaeec6b7c92e296a354bb2687b9f2965438"
+        },
+        {
+          "path": "standard/MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        }
+      ]
+    },
+    "@electron-internal/extract-zip@1.0.5": {
+      "qualification": "Exact npm gitHead metadata/README declares BSD-2-Clause; no upstream standalone notice exists. Full standard declared terms included without invented attribution.",
+      "notices": [
+        {
+          "path": "metadata/extract-zip-1.0.5/package.json",
+          "sha256": "3325e1bd93641aadde1d2d1ad8bde9b40ec952a50a8e68ccc8a61331d8cc5cf4"
+        },
+        {
+          "path": "metadata/extract-zip-1.0.5/README.md",
+          "sha256": "61090965f7edb896c4492e9a090bec14e8e6abe2322480e4d2acde2a478c7500"
+        },
+        {
+          "path": "standard/BSD-2-Clause.txt",
+          "sha256": "f32fb3b417a194167cfad068223fc975ba96c5960513a10f66a3c28720aec1df"
+        }
+      ]
+    },
+    "type-fest@2.19.0": {
+      "qualification": "Exact upstream v2.19.0 MIT and CC0 texts supplement package README license declaration.",
+      "notices": [
+        {
+          "path": "type-fest-2.19.0-license-mit",
+          "sha256": "323f705cbdf0aecac703d4f8e86c185c45fb1a07921b7fe49d5d96318c5fbf3e"
+        },
+        {
+          "path": "type-fest-2.19.0-license-cc0",
+          "sha256": "7179683e8000e6bdc9bbc60d85edf0a4ac8e76f951857f54fcb775d5886f1309"
+        }
+      ]
+    }
+  }
+}

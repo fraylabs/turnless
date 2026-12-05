@@ -1,0 +1,47 @@
+{
+  "name": "Chromium",
+  "channel": "trunk",
+  "note": "Google's official Chromium snapshot build from trunk (refs/heads/main), not a stable release: it gets none of Chrome's stable security backports. Keep it current with Chrome's stable security releases (own-browser step 6). Pin a snapshot revision that is the main-branch position of a release tag, so Google's release source tarball is its source; use the same revision on every platform. On every bump re-run scripts/agent-browser-boat-check.sh and scripts/agent-browser-credits.sh on Boat, and commit the regenerated agent-browser-credits.html.",
+  "revision": "1726566",
+  "commit": "226744f8b50061e466628f974507e9eafc7ab260",
+  "version": "158.0.8123.0",
+  "source": "https://chromium.googlesource.com/chromium/src/+/226744f8b50061e466628f974507e9eafc7ab260",
+  "sourceArchive": {
+    "url": "https://commondatastorage.googleapis.com/chromium-browser-official/chromium-158.0.8123.0.tar.xz",
+    "sha256": "0a7cd4326b6866cff66c4758a7d16d343b2565f4803ca83d7981e13a17122dbe",
+    "size": 4621878376,
+    "tag": "158.0.8123.0 (7d74334854bbfcbaf1c955e86589d8b7cc9acc31): the pinned commit plus chrome/chrome_branch_deps.json only"
+  },
+  "platforms": {
+    "mac-arm64": {
+      "url": "https://storage.googleapis.com/chromium-browser-snapshots/Mac_Arm/1726566/chrome-mac.zip",
+      "sha256": "75374ba275f51b0eeccfeb5cea8e0f7db3d2e0841f7641f583d861be040fbf7e",
+      "size": 179735974,
+      "extract": "chrome-mac/Chromium.app",
+      "to": "Chromium.app"
+    },
+    "linux-x64": {
+      "url": "https://storage.googleapis.com/chromium-browser-snapshots/Linux_x64/1726566/chrome-linux.zip",
+      "sha256": "770cf169e79ae25e46ad703f9e29d9fd7feb8a28dcca19b9cfdb3d543c34dff9",
+      "size": 254202969,
+      "extract": "chrome-linux",
+      "to": "chrome-linux"
+    }
+  },
+  "firstUseCandidate": {
+    "name": "Chrome for Testing",
+    "version": "158.0.8123.0",
+    "platforms": {
+      "mac-arm64": {
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/158.0.8123.0/mac-arm64/chrome-mac-arm64.zip",
+        "size": 199083552,
+        "sha256": "e6fb57f6d1fa18503bc5ea2f3f5c7f38826111f5f47c1647cd24b7cc719fb370"
+      },
+      "linux-x64": {
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/158.0.8123.0/linux64/chrome-linux64.zip",
+        "size": 206758226,
+        "sha256": "f513bb8e6a8a61705e4289baa33dedc2770a9ca79758e9065638f22b0088cc5c"
+      }
+    }
+  }
+}

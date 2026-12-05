@@ -1,0 +1,146 @@
+[
+  {
+    "path": "apps/desktop/src/app/DesktopEnvironment.ts",
+    "pattern": "com-t3tools",
+    "count": 2,
+    "reason": "upstream T3 file"
+  },
+  {
+    "path": "apps/mobile/src/features/settings/lib/legal-document-url.ts",
+    "pattern": "pingdotgg",
+    "count": 1,
+    "reason": "legal: copyright/licence"
+  },
+  {
+    "path": "apps/mobile/src/features/settings/lib/legal-document-url.ts",
+    "pattern": "turnless-sh",
+    "count": 1,
+    "reason": "product domain"
+  },
+  {
+    "path": "apps/mobile/src/features/turnless/MobilePlansRouteScreen.tsx",
+    "pattern": "turnless-sh",
+    "count": 1,
+    "reason": "product domain"
+  },
+  {
+    "path": "apps/mobile/src/features/turnless/pushRegistration.ts",
+    "pattern": "turnless-sh",
+    "count": 1,
+    "reason": "product domain"
+  },
+  {
+    "path": "apps/server/src/cli/triagePrompt.ts",
+    "pattern": "pingdotgg",
+    "count": 6,
+    "reason": "upstream T3 file"
+  },
+  {
+    "path": "apps/server/src/cli/triagePrompt.ts",
+    "pattern": "t3-codes",
+    "count": 1,
+    "reason": "upstream T3 file"
+  },
+  {
+    "path": "apps/server/src/cloud/bootService.ts",
+    "pattern": "com-t3tools",
+    "count": 1,
+    "reason": "upstream T3 file"
+  },
+  {
+    "path": "apps/server/src/provider/Layers/ClaudeAdapter.ts",
+    "pattern": "pingdotgg",
+    "count": 1,
+    "reason": "upstream T3 file"
+  },
+  {
+    "path": "apps/server/src/provider/testFixtures/codexMultiAgentWire.json",
+    "pattern": "uuid",
+    "count": 47,
+    "reason": "upstream T3 file"
+  },
+  {
+    "path": "apps/server/src/pullRequest/gitHubPullRequestJson.ts",
+    "pattern": "pingdotgg",
+    "count": 1,
+    "reason": "upstream T3 file"
+  },
+  {
+    "path": "apps/server/src/turnless/relayConnector.ts",
+    "pattern": "turnless-sh",
+    "count": 2,
+    "reason": "product domain"
+  },
+  {
+    "path": "apps/server/src/turnless/TurnlessMobileService.ts",
+    "pattern": "turnless-sh",
+    "count": 1,
+    "reason": "product domain"
+  },
+  {
+    "path": "apps/web/src/components/settings/TurnlessRemoteAccessRow.tsx",
+    "pattern": "turnless-sh",
+    "count": 1,
+    "reason": "product domain"
+  },
+  {
+    "path": "apps/web/src/terminal-links.ts",
+    "pattern": "users-path",
+    "count": 1,
+    "reason": "upstream T3 file"
+  },
+  {
+    "path": "packages/client-runtime/src/markdownLinks.ts",
+    "pattern": "users-path",
+    "count": 1,
+    "reason": "upstream T3 file"
+  },
+  {
+    "path": "packages/contracts/src/t3ProjectFile.ts",
+    "pattern": "t3-codes",
+    "count": 2,
+    "reason": "upstream T3 file"
+  },
+  {
+    "path": "packages/contracts/src/turnlessMobile.ts",
+    "pattern": "turnless-sh",
+    "count": 1,
+    "reason": "product domain"
+  },
+  {
+    "path": "packages/contracts/src/usage.ts",
+    "pattern": "users-path",
+    "count": 1,
+    "reason": "upstream T3 file"
+  },
+  {
+    "path": "turnless/modules/coordination/roster.mjs",
+    "pattern": "founder",
+    "count": 1,
+    "reason": "pre-existing; see docs/service-configuration.md"
+  },
+  {
+    "path": "turnless/relay/src/bridge.ts",
+    "pattern": "turnless-sh",
+    "count": 3,
+    "reason": "product domain"
+  },
+  {
+    "path": "turnless/relay/src/signing.ts",
+    "pattern": "turnless-sh",
+    "count": 1,
+    "reason": "product domain"
+  },
+  {
+    "path": "turnless/relay/src/store.ts",
+    "pattern": "turnless-sh",
+    "count": 1,
+    "reason": "product domain"
+  },
+  {
+    "path": "turnless/relay/src/tunnel.ts",
+    "pattern": "turnless-sh",
+    "count": 2,
+    "reason": "product domain"
+  }
+]

@@ -1,0 +1,42 @@
+--- a/scripts/turnless-publish.mjs
++++ b/scripts/turnless-publish.mjs
+@@ -4,6 +4,7 @@
+ import path from 'node:path';
+ import crypto from 'node:crypto';
+ import zlib from 'node:zlib';
++import {validateUpdateVersion} from './turnless-updates/version-policy.mjs';
+ import {custody,account,bucket,origin} from './turnless-updates/cloudflare.mjs';
+ const args=process.argv.slice(2),zip=path.resolve(args[0]??'');
+ const get=name=>args[args.indexOf(name)+1];
+@@ -26,8 +27,7 @@
+ const map=JSON.parse(zlib.gunzipSync(fs.readFileSync(zip+'.blockmap')));
+ if(map.version!=='2'||map.files?.length!==1||map.files[0].offset!==0||map.files[0].checksums.length!==map.files[0].sizes.length||map.files[0].sizes.reduce((a,b)=>a+b,0)!==meta.size)throw Error('Invalid blockmap');
+ const version=receipt.version;
+-if(!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version))throw Error('Invalid signed version');
+-if(channel==='stable'&&version.includes('-'))throw Error('Stable requires a release version');
++validateUpdateVersion(version,channel);
+ const name=`Turnless-Candidate-${version}-arm64-signed.zip`;
+ const yaml=`version: ${JSON.stringify(version)}\nfiles:\n  - url: ${JSON.stringify(name)}\n    sha512: ${JSON.stringify(meta.sha512)}\n    size: ${meta.size}\npath: ${JSON.stringify(name)}\nsha512: ${JSON.stringify(meta.sha512)}\nreleaseDate: ${JSON.stringify(new Date(fs.statSync(zip).mtimeMs).toISOString())}\n`;
+ const plan={channel,version,feed:origin+'/'+channel+'/',manifest:'latest-mac.yml',channelAlias:channel+'-mac.yml',zip:name,sha256:meta.sha256,sha512:meta.sha512,size:meta.size,blockmapSha256:meta.blockmapSha256,publish,localStub:Boolean(stub),steps:['upload immutable ZIP','readback SHA256','upload immutable blockmap','readback SHA256','replace latest-mac.yml','replace channel alias']};
+--- /dev/null
++++ b/scripts/turnless-updates/version-policy.mjs
+@@ -0,0 +1,5 @@
++export function validateUpdateVersion(version, channel) {
++  if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version)) throw Error('Invalid signed version');
++  if (channel === 'stable' && version.includes('-')) throw Error('Stable requires a release version');
++  if (channel === 'beta' && !/^\d+\.\d+\.\d+-beta\.(?:0|[1-9]\d*)$/.test(version)) throw Error('Beta requires a -beta.N version');
++}
+--- /dev/null
++++ b/scripts/turnless-updates/version-policy.test.mjs
+@@ -0,0 +1,11 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {validateUpdateVersion} from './version-policy.mjs';
++test('beta requires the exact prerelease channel and numeric sequence',()=>{
++ for(const version of ['0.0.129','0.1.0-nightly.1','0.1.0-beta','0.1.0-beta.x','0.1.0-beta.01','0.1.0-beta.1.extra']) assert.throws(()=>validateUpdateVersion(version,'beta'));
++ validateUpdateVersion('0.1.0-beta.902','beta');
++});
++test('stable accepts only release versions',()=>{
++ validateUpdateVersion('0.1.0','stable');
++ assert.throws(()=>validateUpdateVersion('0.1.0-beta.1','stable'));
++});

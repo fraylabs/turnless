@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "records": [
+    {
+      "package": "lazy-val",
+      "version": "1.0.5",
+      "path": "metadata/lazy-val-1.0.5/package.json",
+      "sourceUrl": "https://raw.githubusercontent.com/develar/lazy-val/b69ad4119f1b19bdab13c61ee2fcc88d46b89071/package.json",
+      "sha256": "a642078ae0684963e5747e9499487a4c649c150bbddbfdfd8eb357bfcbf9c1c2"
+    },
+    {
+      "package": "lazy-val",
+      "version": "1.0.5",
+      "path": "metadata/lazy-val-1.0.5/readme.md",
+      "sourceUrl": "https://raw.githubusercontent.com/develar/lazy-val/b69ad4119f1b19bdab13c61ee2fcc88d46b89071/readme.md",
+      "sha256": "87dd77cd27b045ab279f6f2c99acedaeec6b7c92e296a354bb2687b9f2965438"
+    },
+    {
+      "package": "kubernetes-types",
+      "version": "1.30.0",
+      "path": "metadata/kubernetes-types-1.30.0/package.json",
+      "sourceUrl": "https://raw.githubusercontent.com/silverlyra/kubernetes-types/a46eb94629404af98a6758cd843b31816237d7d0/package.json",
+      "sha256": "d739e00ea782895798cb23f2d7cc02e520701c03f3e300eccf50f510cd0a2773"
+    },
+    {
+      "package": "kubernetes-types",
+      "version": "1.30.0",
+      "path": "metadata/kubernetes-types-1.30.0/README.md",
+      "sourceUrl": "https://raw.githubusercontent.com/silverlyra/kubernetes-types/a46eb94629404af98a6758cd843b31816237d7d0/README.md",
+      "sha256": "341b28cbf81c108a678b05fc16fd072292936ac0edfe6c8311b8d873de50fed4"
+    },
+    {
+      "path": "standard/MIT.txt",
+      "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/main/text/MIT.txt",
+      "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
+      "qualification": "Standard declared license terms; not claimed to be a package-local notice."
+    },
+    {
+      "path": "standard/Apache-2.0.txt",
+      "sourceUrl": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "qualification": "Standard declared license terms; not claimed to be a package-local notice."
+    },
+    {
+      "path": "vscode-icons-LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/vscode-icons/vscode-icons/master/LICENSE",
+      "sha256": "c0878418702a1c58790ffbe6b0a4663e62dfd76b693face439a516c80b7514e8",
+      "qualification": "Upstream full MIT text for source-attributed icon artwork."
+    },
+    {
+      "package": "@electron-internal/extract-zip",
+      "version": "1.0.5",
+      "path": "metadata/extract-zip-1.0.5/package.json",
+      "sourceUrl": "https://raw.githubusercontent.com/electron/extract-zip/b83e459fd04c53b0a1c8438a6792df8f64be47fc/package.json",
+      "sha256": "3325e1bd93641aadde1d2d1ad8bde9b40ec952a50a8e68ccc8a61331d8cc5cf4"
+    },
+    {
+      "package": "@electron-internal/extract-zip",
+      "version": "1.0.5",
+      "path": "metadata/extract-zip-1.0.5/README.md",
+      "sourceUrl": "https://raw.githubusercontent.com/electron/extract-zip/b83e459fd04c53b0a1c8438a6792df8f64be47fc/README.md",
+      "sha256": "61090965f7edb896c4492e9a090bec14e8e6abe2322480e4d2acde2a478c7500"
+    },
+    {
+      "path": "standard/BSD-2-Clause.txt",
+      "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/main/text/BSD-2-Clause.txt",
+      "sha256": "f32fb3b417a194167cfad068223fc975ba96c5960513a10f66a3c28720aec1df",
+      "qualification": "Standard terms for package declared BSD2 license; exact source revision has no standalone license."
+    }
+  ]
+}

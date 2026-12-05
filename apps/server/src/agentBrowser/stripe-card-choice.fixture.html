@@ -1,0 +1,42 @@
+<!doctype html>
+<title>Stripe-style card accordion fixture</title>
+<style>.choice{display:block;box-sizing:border-box;width:160px;height:40px;margin:5px;border:1px solid} .choice.shrunk{width:80px} .inner{display:block;width:160px;height:24px} .inner.shrunk{width:70px} .cover{position:absolute;background:red;z-index:9}</style>
+<label class="choice" id="radio-label"><input type="radio" name="payment"><span>Card</span></label>
+<div class="choice" id="role-choice" role="button" tabindex="0"><span>Card</span></div>
+<div class="choice" id="centered-choice" role="button" style="display:flex;align-items:center;justify-content:center"><span>Card</span></div>
+<button id="continue" type="button"><span class="inner" id="continue-inner">Continue</span></button>
+<form><button id="submit" type="submit">Submit</button></form>
+<output id="result">PENDING</output>
+<script type="module">
+import { clickAt, resolvePreparedClick } from './extension/page.js';
+const output=document.querySelector('#result');
+const test = (id) => {
+  const target=document.getElementById(id);
+  const rect=target.getBoundingClientRect();
+  globalThis.__turnlessPreparedClick={ target, dx: rect.width - 5, dy: 20 };
+  target.classList.add('shrunk');
+  const moved=resolvePreparedClick();
+  if (!Number.isFinite(moved.x)) return false;
+  const cover=document.createElement('div'), after=target.getBoundingClientRect();
+  cover.className='cover'; Object.assign(cover.style,{left:after.left+'px',top:after.top+'px',width:after.width+'px',height:after.height+'px'}); document.body.append(cover);
+  const blocked=resolvePreparedClick(); cover.remove();
+  target.replaceWith(target.cloneNode(true)); const detached=resolvePreparedClick();
+  return blocked.reason==='target_covered' && detached.reason==='target_detached';
+};
+const span=document.querySelector('#continue-inner'), before=span.getBoundingClientRect();
+const prepared=clickAt(before.right-2,before.top+10,'left',true,[],true);
+span.classList.add('shrunk');
+const resized=resolvePreparedClick();
+const spanPassed=prepared.target==='span' && Number.isFinite(resized.x) && document.elementFromPoint(resized.x,resized.y)===span;
+const rect=span.getBoundingClientRect(), cover=document.createElement('div');
+cover.className='cover'; Object.assign(cover.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px'}); document.body.append(cover);
+const covered=resolvePreparedClick().reason==='target_covered'; cover.remove();
+const submit=document.querySelector('#submit'); submit.append(span);
+const movedRect=span.getBoundingClientRect(), x=movedRect.left+5, y=movedRect.top+5;
+const reparented=resolvePreparedClick().reason==='target_replaced' && clickAt(x,y,'left',true,[],true,false,true).reason==='target_replaced';
+const submitBlocked=clickAt(x,y,'left',false,[],true).reason==='submit_pending';
+const group=document.querySelector('#centered-choice');
+globalThis.__turnlessPreparedClick={target:group,dx:150,dy:20}; group.classList.add('shrunk');
+const centered=resolvePreparedClick(), groupPassed=Number.isFinite(centered.x) && document.elementFromPoint(centered.x,centered.y)===group.firstElementChild;
+output.textContent = test('radio-label') && test('role-choice') && spanPassed && covered && reparented && submitBlocked && groupPassed ? 'PASS' : 'FAIL';
+</script>

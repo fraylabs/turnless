@@ -1,0 +1,29 @@
+{
+  "id": "public",
+  "name": "Turnless",
+  "productName": "Turnless",
+  "packageName": "turnless",
+  "description": "Turnless",
+  "author": "Turnless contributors",
+  "copyright": "Copyright (c) 2026 BRAIN TRUST PRIVATE LIMITED (Fray)",
+  "appId": "sh.turnless.desktop",
+  "artifactName": "Turnless-${version}-${arch}.${ext}",
+  "macIcon": "icon.icns",
+  "webIcons": {
+    "apple-touch-icon.png": "icon.png",
+    "favicon-16x16.png": "icon-32.png",
+    "favicon-32x32.png": "icon-32.png",
+    "favicon.ico": "icon.ico"
+  },
+  "subscriptionPoolingIncluded": false,
+  "subscriptionPoolingDefault": false,
+  "updateFeed": false,
+  "devOpenMcp": false,
+  "workspaceDirName": ".turnless",
+  "domains": {
+    "accounts": "",
+    "site": "turnless.sh",
+    "relay": "",
+    "updates": ""
+  }
+}

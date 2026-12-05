@@ -1,0 +1,38 @@
+# Self-hosted relay example. Fill in your own deployment identifiers:
+#   wrangler d1 create turnless-relay   -> database_id below
+#   wrangler d1 execute turnless-relay --file schema.sql
+#   wrangler secret put APNS_KEY_P8
+# No Cloudflare API token at runtime: leave CF_API_TOKEN unset (named tunnels stay off).
+name = "turnless-relay"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+# Configure routes explicitly in your own deployment file.
+routes = []
+
+[[durable_objects.bindings]]
+name = "MAC_RELAY"
+class_name = "MacRelay"
+
+# SQLite-backed Durable Objects run on Workers Free.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MacRelay"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "turnless-relay"
+database_id = "<filled at deploy>"
+
+[vars]
+APNS_TEAM_ID = ""
+APNS_TOPIC = "sh.turnless.mobile"
+CF_ZONE_NAME = ""
+# The only hostnames that serve the relay API; every other unregistered host gets 404.
+# Local testing: wrangler dev --local --var API_HOSTS:127.0.0.1
+API_HOSTS = ""
+# Closed: only MOBILE_ALLOWED (comma-separated Mac IDs, set at deploy) may get an
+# address, connect, push or receive phone traffic. "open" would let anyone register.
+MOBILE_GATE = "closed"
+MOBILE_ALLOWED = ""
+# Each optional named tunnel consumes one DNS record.
+MAX_TUNNELS = "150"

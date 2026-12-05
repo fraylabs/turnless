@@ -1,0 +1,19 @@
+{
+  "name": "agent-desktop",
+  "source": "https://github.com/vercel-labs/agent-desktop",
+  "license": "Apache-2.0",
+  "note": "The desktop_* seat tools' CLI, run as Turnless's child so its command host stays under Turnless's own Accessibility grant. Only the agent-desktop binary is bundled; agent-desktop-macos-helper (clipboard only) is left out. On every bump: pick a release tag, check the archive against the release's checksums.txt and with `gh attestation verify <archive> --repo vercel-labs/agent-desktop` (signer release.yml at the tag's commit), record the archive sha256, size, the extracted binary's binarySha256 and the commit here, regenerate agent-desktop-credits.html with scripts/agent-desktop-credits.sh on Boat, and re-read src/command_host for any change to how the host is launched. No auto-update.",
+  "version": "1.0.2",
+  "tag": "v1.0.2",
+  "commit": "a47ed664e0db00d1d4df364eb3fe8a5599882f3c",
+  "attestation": "gh attestation verify passed 2026-11-02: workflow .github/workflows/release.yml@refs/heads/main, source digest a47ed664e0db00d1d4df364eb3fe8a5599882f3c",
+  "platforms": {
+    "mac-arm64": {
+      "url": "https://github.com/vercel-labs/agent-desktop/releases/download/v1.0.2/agent-desktop-v1.0.2-aarch64-apple-darwin.tar.gz",
+      "sha256": "7bee385196d7b478de80cf05ca4304aaa38f0eba593b3406ad3c247c1773be19",
+      "size": 2181954,
+      "extract": "agent-desktop",
+      "binarySha256": "bf0a3c9256512f2f57288d37ccd17d7f03665fccc53c2f74011a49b98e61ba59"
+    }
+  }
+}

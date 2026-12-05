@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>Enrollment masking fixture</title>
+<canvas id="shot" width="20" height="20"></canvas><output id="result">WAIT</output>
+<script type="module">
+import {maskEnrollment, protectEnrollmentTab, noteEnrollmentNavigation} from './extension/rules.js';
+const canvas = document.querySelector('#shot'), ctx = canvas.getContext('2d');
+const result = document.querySelector('#result');
+try {
+  const entry = { enrollmentPrivate: { tabId: 7, until: 1000, deadline: 1000, protectedDocs: [{ tabId: 7, documentId: 'secret' }] } };
+  const render = (tab, time) => {
+    ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 20, 20);
+    maskEnrollment(entry, ctx, 20, 20, tab, 'fixture-document', time);
+    return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).join(',');
+  };
+  if (render(8, 999) !== '0,0,0') throw Error('armed site was visible');
+  protectEnrollmentTab(entry, 8, 999);
+  entry.enrollmentPrivate.until = 0; entry.enrollmentPrivate.finishedAt = 999;
+  if (render(7, 1000) !== '0,0,0' || render(8, 1000) !== '0,0,0') throw Error('revealed tab was visible');
+  noteEnrollmentNavigation(entry, {tabId:7, documentId:'new-page', timeStamp:1001});
+  if (render(7, 1000) !== '255,255,255') throw Error('new page remained masked');
+  result.textContent = 'PASS';
+} catch (error) { result.textContent = 'FAIL ' + error.message; }
+</script>

@@ -1,0 +1,4 @@
+# turnless/ installs on its own (its own lockfile), outside the root workspace.
+# Same build-script decision as the root pnpm-workspace.yaml.
+allowBuilds:
+  msgpackr-extract: true

@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Synthetic birthday masking fixture</title>
+<style>body{margin:0;background:white} select,[role=combobox],[role=button]{position:absolute;left:20px;width:180px;height:35px;background:white} #month{top:20px} #year{top:80px} #country{top:140px} #filter{top:200px} #otherMonth{top:260px}</style>
+<label for="month" hidden>Birth month</label><select id="month"><option value="one" selected>Sample month</option></select><div role="group" aria-label="Birthday"><div role="combobox" aria-label="Year" id="year">Sample year</div></div><select id="country" aria-label="Country"><option selected>Sample country</option></select><div role="button" data-testid="tweetDate" aria-label="Filter by date" id="filter"></div><select id="otherMonth" aria-label="Month"><option selected>Sample</option></select><output id="result">WAIT</output>
+<script type="module">
+import {maskRects} from './extension/page.js';
+const result=maskRects();
+const covered=id=>{const r=document.getElementById(id).getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return result.rects.some(([a,b,w,h])=>x>=a&&x<=a+w&&y>=b&&y<=b+h)};
+const ok=covered('month')&&covered('year')&&!covered('country')&&!covered('filter')&&!covered('otherMonth');
+for(const [x,y,w,h] of result.rects){const m=document.createElement('div');Object.assign(m.style,{position:'fixed',left:x+'px',top:y+'px',width:w+'px',height:h+'px',background:'black',zIndex:'99999'});document.body.appendChild(m)}
+document.querySelector('#result').textContent=ok?'PASS masked=true':'FAIL';
+</script>

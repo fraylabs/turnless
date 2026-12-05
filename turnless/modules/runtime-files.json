@@ -1,0 +1,15 @@
+{
+  "host": [
+    "bootstrap.cjs",
+    "package.json",
+    "LICENSE-STATUS.md",
+    "modules/runtime-files.json"
+  ],
+  "branding": [
+    "modules/branding/brand.json",
+    "icon.icns",
+    "modules/branding/theme.cjs",
+    "modules/branding/provider-logins.cjs",
+    "modules/branding/turnless.json"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "@t3tools/mobile-review-diff-native",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "expo-module": {
+    "ios": {
+      "modules": [
+        "T3ReviewDiffModule"
+      ]
+    },
+    "android": {
+      "modules": [
+        "expo.modules.t3reviewdiff.T3ReviewDiffModule"
+      ]
+    }
+  }
+}

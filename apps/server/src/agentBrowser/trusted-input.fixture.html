@@ -1,0 +1,12 @@
+<!doctype html><title>Trusted input fixture</title>
+<style>#scroll{height:100px;width:220px;overflow:auto} #scroll>div{height:700px} #spacer{height:1500px} #drag,#drop{display:inline-block;width:80px;height:60px;background:#ddd;margin:10px}</style>
+<input id="plain"><textarea id="area"></textarea><input id="password" type="password">
+<div id="editor" contenteditable="true"></div><div id="scroll"><div>content</div></div>
+<div id="drag" draggable="true">drag</div><div id="drop">drop</div><div id="spacer"></div>
+<script type="module">
+import * as helpers from './extension/page.js'; window.fixtureHelpers=helpers; window.events=[];
+for(const node of document.querySelectorAll('input,textarea,[contenteditable],#scroll,#drag,#drop'))
+ for(const name of ['input','keydown','keyup','wheel','mousedown','mouseup','mousemove','dragstart','drop'])
+  node.addEventListener(name,e=>window.events.push({id:node.id,name,trusted:e.isTrusted}));
+document.querySelector('#drop').addEventListener('dragover',e=>e.preventDefault());
+</script>

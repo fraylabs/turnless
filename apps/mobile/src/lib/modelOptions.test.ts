@@ -1,0 +1,621 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { ProviderInstanceId, type ModelSelection, type ServerConfig } from "@t3tools/contracts";
+
+import {
+  buildModelOptions,
+  buildThreadModelOptions,
+  groupByProvider,
+  isModelSelectionUnavailable,
+  isProjectProviderInstanceAllowed,
+  resolveDefaultableModelSelection,
+  resolveNewTaskModelSelection,
+  resolveComposerModelPick,
+  resolveProjectScopedModelSelection,
+  resolveSelectableModelSelection,
+  type ModelOption,
+} from "./modelOptions";
+
+describe("mobile model options", () => {
+  it("offers compatible existing-thread accounts without changing model or options", () => {
+    const provider = (id: string, overrides = {}) => ({
+      instanceId: id,
+      driver: "codex",
+      displayName: id,
+      enabled: true,
+      installed: true,
+      auth: { status: "authenticated" },
+      continuation: { groupKey: "shared-history" },
+      models: [{ slug: "gpt-6-astra", name: "Astra", capabilities: null }],
+      ...overrides,
+    });
+    const config = {
+      providers: [
+        provider("a"),
+        provider("b"),
+        provider("isolated", { continuation: { groupKey: "other" } }),
+        provider("claude", { driver: "claudeAgent" }),
+        provider("api", { usageLimits: { unavailable: { reason: "unsupported" } } }),
+        provider("logged-out", { auth: { status: "unauthenticated" } }),
+        provider("disabled", { enabled: false }),
+        provider("unknown", { continuation: undefined }),
+      ],
+    } as unknown as ServerConfig;
+    const selection = {
+      instanceId: ProviderInstanceId.make("a"),
+      model: "gpt-6-astra",
+      options: [{ id: "reasoningEffort", value: "high" }],
+    } satisfies ModelSelection;
+    // Codex accounts in one pool offer the model once, under the driver; the thread's account represents it.
+    const options = buildThreadModelOptions(config, selection, null);
+    expect(options.map((option) => option.providerKey)).toEqual(["codex"]);
+    expect(options[0]?.selection).toEqual(selection);
+    expect(
+      buildThreadModelOptions(config, selection, [ProviderInstanceId.make("b")]).map((option) => [
+        option.providerKey,
+        option.selection.instanceId,
+      ]),
+    ).toEqual([["codex", "b"]]);
+    expect(buildThreadModelOptions(config, selection, [])).toEqual([]);
+    // A refreshed server selection changes the representative account, not compatibility.
+    expect(
+      buildThreadModelOptions(
+        config,
+        { ...selection, instanceId: ProviderInstanceId.make("b") },
+        null,
+      ).map((option) => [option.providerKey, option.selection.instanceId]),
+    ).toEqual([["codex", "b"]]);
+  });
+
+  it("does not infer shared history or offer an account missing the selected model", () => {
+    const config = {
+      providers: ["a", "b"].map((instanceId) => ({
+        instanceId,
+        driver: "codex",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: instanceId === "a" ? "astra" : "sol", capabilities: null }],
+      })),
+    } as unknown as ServerConfig;
+    const selection = { instanceId: ProviderInstanceId.make("a"), model: "astra" };
+    expect(
+      buildThreadModelOptions(config, selection, null).map((option) => option.providerKey),
+    ).toEqual(["codex"]);
+  });
+
+  it("moves a thread off a removed account to any allowed account and names signed-out ones", () => {
+    const provider = (instanceId: string, overrides = {}) => ({
+      instanceId,
+      driver: "claudeAgent",
+      enabled: true,
+      installed: true,
+      auth: { status: "authenticated" },
+      models: [{ slug: "claude-opus-5-5", name: "Opus", capabilities: null }],
+      ...overrides,
+    });
+    const config = {
+      providers: [
+        provider("work"),
+        provider("other-project"),
+        provider("signed-out", { auth: { status: "unauthenticated" } }),
+      ],
+      settings: { providerInstances: {} },
+    } as unknown as ServerConfig;
+    const selection = { instanceId: ProviderInstanceId.make("gone"), model: "claude-opus-5-5" };
+    const options = buildThreadModelOptions(config, selection, [
+      ProviderInstanceId.make("gone"),
+      ProviderInstanceId.make("work"),
+      ProviderInstanceId.make("signed-out"),
+    ]);
+    expect(
+      options.map((option) => [option.providerKey, option.providerLabel, option.unavailableReason]),
+    ).toEqual([
+      ["work", "Claude", undefined],
+      ["gone", "Account removed", "Account removed"],
+      ["signed-out", "Claude", "Signed out"],
+    ]);
+    expect(options[1]?.providerDriver).toBe("removed-account");
+  });
+
+  it("lists every allowed Claude account with the same model, regardless of history groups", () => {
+    const provider = (instanceId: string, overrides = {}) => ({
+      instanceId,
+      driver: "claudeAgent",
+      displayName: instanceId,
+      enabled: true,
+      installed: true,
+      auth: { status: "authenticated" },
+      continuation: { groupKey: instanceId },
+      models: [
+        { slug: "claude-opus-5-5", name: "Opus", capabilities: null },
+        { slug: "claude-sonnet-5-5", name: "Sonnet", capabilities: null },
+      ],
+      ...overrides,
+    });
+    const config = {
+      providers: [
+        provider("work"),
+        provider("gmail"),
+        provider("gmail-errored", { status: "error" }),
+        provider("gmail-unavailable", { availability: "unavailable" }),
+        provider("gmail-logged-out", { auth: { status: "unauthenticated" } }),
+        provider("codex-work", { driver: "codex" }),
+      ],
+      settings: { providerInstances: {} },
+    } as unknown as ServerConfig;
+    const selection = {
+      instanceId: ProviderInstanceId.make("work"),
+      model: "claude-opus-5-5",
+    } satisfies ModelSelection;
+
+    // Claude accounts form one pool: each model is offered once under the driver, represented by
+    // the thread's own account when it has the model.
+    const options = buildThreadModelOptions(config, selection, null);
+    expect(
+      options.map((option) => [
+        option.providerKey,
+        option.selection.model,
+        option.selection.instanceId,
+      ]),
+    ).toEqual([
+      ["claudeAgent", "claude-opus-5-5", "work"],
+      ["claudeAgent", "claude-sonnet-5-5", "work"],
+    ]);
+    expect(options[0]?.providerLabel).toBe("Claude");
+    const sonnet = { ...selection, model: "claude-sonnet-5-5" };
+    expect(
+      buildThreadModelOptions(config, sonnet, null).map((option) => [
+        option.providerKey,
+        option.selection.model,
+        option.selection.instanceId,
+      ]),
+    ).toEqual([
+      ["claudeAgent", "claude-opus-5-5", "work"],
+      ["claudeAgent", "claude-sonnet-5-5", "work"],
+    ]);
+  });
+
+  it("limits new-task models and stored defaults to the project's selected accounts", () => {
+    const work = ProviderInstanceId.make("codex_work");
+    const personal = ProviderInstanceId.make("codex_personal");
+    const provider = (instanceId: typeof work) => ({
+      instanceId,
+      driver: "codex",
+      displayName: instanceId,
+      enabled: true,
+      installed: true,
+      auth: { status: "authenticated" },
+      models: [
+        {
+          slug: "gpt-5.6-sol",
+          name: "GPT-5.6 Sol",
+          isCustom: false,
+          capabilities: null,
+        },
+      ],
+    });
+    const config = { providers: [provider(work), provider(personal)] } as unknown as ServerConfig;
+    const personalSelection = { instanceId: personal, model: "gpt-5.6-sol" };
+
+    expect(buildModelOptions(config, personalSelection, [work])).toMatchObject([
+      { providerKey: work },
+    ]);
+    expect(resolveProjectScopedModelSelection([work], personalSelection)).toBeNull();
+    expect(isProjectProviderInstanceAllowed([work], personal)).toBe(false);
+    expect(isProjectProviderInstanceAllowed(null, personal)).toBe(true);
+    expect(buildModelOptions(config, null, [])).toEqual([]);
+  });
+
+  it("groups models by provider and flags legacy entries", () => {
+    const config = {
+      providers: [
+        {
+          instanceId: "codex",
+          driver: "codex",
+          displayName: "Codex",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          models: [
+            {
+              slug: "gpt-5.6-sol",
+              name: "GPT-5.6 Sol",
+              isCustom: false,
+              capabilities: null,
+            },
+            {
+              slug: "gpt-5.4",
+              name: "GPT-5.4",
+              isCustom: false,
+              isLegacy: true,
+              capabilities: null,
+            },
+          ],
+        },
+      ],
+    } as unknown as ServerConfig;
+
+    expect(groupByProvider(buildModelOptions(config, null))).toMatchObject([
+      {
+        providerKey: "codex",
+        providerLabel: "Codex",
+        models: [
+          { key: "codex:gpt-5.6-sol", label: "GPT-5.6 Sol", subtitle: "", isLegacy: false },
+          { key: "codex:gpt-5.4", label: "GPT-5.4", isLegacy: true },
+        ],
+      },
+    ]);
+  });
+
+  it("distinguishes same-name OpenCode models without changing their routing", () => {
+    const sources = [
+      { id: "anthropic", label: "Anthropic" },
+      { id: "github-copilot", label: "GitHub Copilot" },
+      { id: "opencode", label: "OpenCode Zen" },
+    ];
+    const config = {
+      providers: [
+        {
+          instanceId: "opencode_work",
+          driver: "opencode",
+          displayName: "OpenCode Work",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          models: sources.map((source) => ({
+            slug: `${source.id}/claude-fable-5`,
+            name: "Claude Fable 5",
+            subProvider: source.label,
+            isCustom: false,
+            capabilities: null,
+          })),
+        },
+      ],
+    } as unknown as ServerConfig;
+    const selection = {
+      instanceId: ProviderInstanceId.make("opencode_work"),
+      model: "github-copilot/claude-fable-5",
+    };
+
+    const options = buildModelOptions(config, selection);
+
+    expect(options).toMatchObject(
+      sources.map((source) => ({
+        key: `opencode_work:${source.id}/claude-fable-5`,
+        label: "Claude Fable 5",
+        subtitle: source.label,
+        providerLabel: "OpenCode Work",
+        selection: {
+          instanceId: "opencode_work",
+          model: `${source.id}/claude-fable-5`,
+        },
+      })),
+    );
+    expect(groupByProvider(options)).toEqual([
+      { providerKey: "opencode_work", providerLabel: "OpenCode Work", models: options },
+    ]);
+  });
+
+  it("does not materialize catalog defaults for missing stored options", () => {
+    const config = {
+      providers: [
+        {
+          instanceId: "codex",
+          driver: "codex",
+          displayName: "Codex",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          models: [
+            {
+              slug: "gpt-test",
+              name: "GPT Test",
+              isCustom: false,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "serviceTier",
+                    label: "Service Tier",
+                    type: "select",
+                    options: [
+                      { id: "default", label: "Standard", isDefault: true },
+                      { id: "priority", label: "Fast" },
+                    ],
+                    currentValue: "default",
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    } as unknown as ServerConfig;
+
+    const [option] = buildModelOptions(config, {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-test",
+    });
+
+    expect(option?.capabilities?.optionDescriptors?.[0]?.id).toBe("serviceTier");
+    expect(option?.selection.options).toBeUndefined();
+
+    const [explicitOption] = buildModelOptions(config, {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-test",
+      options: [{ id: "serviceTier", value: "priority" }],
+    });
+    expect(explicitOption?.selection.options).toEqual([{ id: "serviceTier", value: "priority" }]);
+  });
+
+  it("rejects stored selections whose provider is not usable", () => {
+    const config = {
+      providers: [
+        {
+          instanceId: "codex",
+          driver: "codex",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          models: [],
+        },
+        {
+          instanceId: "claudeAgent",
+          driver: "claudeAgent",
+          enabled: false,
+          installed: true,
+          auth: { status: "authenticated" },
+          models: [],
+        },
+      ],
+    } as unknown as ServerConfig;
+
+    const usable = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.6-sol",
+    };
+    const disabled = {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-sonnet-5",
+    };
+    const removed = {
+      instanceId: ProviderInstanceId.make("codex_personal"),
+      model: "gpt-5.6-sol",
+    };
+
+    expect(resolveSelectableModelSelection(config, usable)).toBe(usable);
+    expect(resolveSelectableModelSelection(config, disabled)).toBeNull();
+    expect(resolveSelectableModelSelection(config, removed)).toBeNull();
+    expect(isModelSelectionUnavailable(config, disabled)).toBe(false);
+    // An offline environment has no config to validate.
+    expect(resolveSelectableModelSelection(null, disabled)).toBe(disabled);
+  });
+
+  describe("Antigravity selections", () => {
+    const selection = {
+      instanceId: ProviderInstanceId.make("google_work"),
+      model: "gemini-3.1-pro-high",
+      options: [{ id: "native-option", value: "saved/opaque-choice" }],
+    };
+    const model = {
+      slug: selection.model,
+      name: "Gemini 3.1 Pro High",
+      subProvider: "Google",
+      isCustom: false,
+      isDefault: true,
+      isLegacy: true,
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: "native-option",
+            label: "Native option",
+            type: "select",
+            options: [{ id: "current/default", label: "Default", isDefault: true }],
+            currentValue: "current/default",
+          },
+        ],
+      },
+    };
+    const config = {
+      providers: [
+        {
+          instanceId: selection.instanceId,
+          driver: "antigravity",
+          displayName: "Google Work",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          models: [model],
+        },
+      ],
+    } as unknown as ServerConfig;
+
+    it.each([
+      ["disabled", { enabled: false }],
+      ["uninstalled", { installed: false }],
+      ["signed out", { auth: { status: "unauthenticated" } }],
+      ["unavailable", { availability: "unavailable" }],
+    ] as const)("keeps a %s provider's selection and known model details", (_state, update) => {
+      const unavailableConfig = {
+        ...config,
+        providers: config.providers.map((provider) => ({ ...provider, ...update })),
+      };
+
+      expect(resolveSelectableModelSelection(unavailableConfig, selection)).toBe(selection);
+      expect(resolveDefaultableModelSelection(unavailableConfig, selection)).toBe(selection);
+      expect(isModelSelectionUnavailable(unavailableConfig, selection)).toBe(true);
+      expect(buildModelOptions(unavailableConfig, null)).toEqual([]);
+      const [option] = buildModelOptions(unavailableConfig, selection);
+      expect(option).toMatchObject({
+        key: `google_work:${selection.model}`,
+        label: model.name,
+        subtitle: "Google",
+        providerKey: "google_work",
+        providerLabel: "Google Work",
+        providerDriver: "antigravity",
+        isDefault: false,
+        isLegacy: true,
+        isUnavailable: true,
+        capabilities: model.capabilities,
+      });
+      expect(option?.selection).toBe(selection);
+    });
+
+    it("keeps an exact selection when its model leaves and returns to the catalog", () => {
+      const changedConfig = {
+        ...config,
+        providers: config.providers.map((provider) => ({
+          ...provider,
+          models: provider.models.map((model) => ({ ...model, slug: "gemini-3.1-pro-low" })),
+        })),
+      };
+
+      expect(resolveDefaultableModelSelection(changedConfig, selection)).toBe(selection);
+      expect(isModelSelectionUnavailable(changedConfig, selection)).toBe(true);
+      const options = buildModelOptions(changedConfig, selection);
+      const missing = options.find((option) => option.selection.model === selection.model);
+      expect(missing).toMatchObject({
+        label: selection.model,
+        providerLabel: "Google Work",
+        providerDriver: "antigravity",
+        isUnavailable: true,
+        capabilities: null,
+      });
+      expect(missing?.selection).toBe(selection);
+      expect(
+        resolveNewTaskModelSelection({
+          draftSelection: null,
+          projectDefaultSelection: resolveDefaultableModelSelection(changedConfig, selection),
+          stickySelection: null,
+          modelOptions: options,
+        }),
+      ).toBe(selection);
+
+      const [restored] = buildModelOptions(config, selection);
+      expect(isModelSelectionUnavailable(config, selection)).toBe(false);
+      expect(restored?.isUnavailable).not.toBe(true);
+      expect(restored?.selection).toBe(selection);
+      expect(resolveDefaultableModelSelection(config, selection)).toBe(selection);
+      expect(buildModelOptions(config, null)[0]?.selection.options).toBeUndefined();
+    });
+
+    it("uses configured instance metadata when provider status is missing", () => {
+      const missingStatusConfig = {
+        providers: [],
+        settings: {
+          providerInstances: {
+            [selection.instanceId]: { driver: "antigravity", displayName: "Google Work" },
+          },
+        },
+      } as unknown as ServerConfig;
+
+      expect(resolveDefaultableModelSelection(missingStatusConfig, selection)).toBe(selection);
+      expect(isModelSelectionUnavailable(missingStatusConfig, selection)).toBe(true);
+      expect(buildModelOptions(missingStatusConfig, selection)).toMatchObject([
+        {
+          providerDriver: "antigravity",
+          providerLabel: "Google Work",
+          isUnavailable: true,
+          selection,
+        },
+      ]);
+    });
+
+    it("keeps offline selections without assuming that an unknown instance is Antigravity", () => {
+      const unknownConfig = { ...config, providers: [] };
+
+      expect(resolveDefaultableModelSelection(null, selection)).toBe(selection);
+      expect(isModelSelectionUnavailable(null, selection)).toBe(false);
+      expect(buildModelOptions(null, selection)[0]?.selection).toBe(selection);
+      expect(buildModelOptions(null, selection)[0]?.isUnavailable).not.toBe(true);
+      expect(isModelSelectionUnavailable(unknownConfig, selection)).toBe(false);
+      expect(resolveSelectableModelSelection(unknownConfig, selection)).toBeNull();
+    });
+  });
+
+  it("keeps legacy models out of implicit defaults", () => {
+    const config = {
+      providers: [
+        {
+          instanceId: "codex",
+          driver: "codex",
+          displayName: "Codex",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          models: [
+            { slug: "gpt-5.6-sol", name: "GPT-5.6 Sol", isCustom: false, capabilities: null },
+            {
+              slug: "gpt-5.4",
+              name: "GPT-5.4",
+              isCustom: false,
+              isLegacy: true,
+              capabilities: null,
+            },
+          ],
+        },
+      ],
+    } as unknown as ServerConfig;
+
+    const current = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" };
+    const legacy = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+
+    expect(resolveDefaultableModelSelection(config, current)).toBe(current);
+    // A legacy last-used selection falls through to the provider default.
+    expect(resolveDefaultableModelSelection(config, legacy)).toBeNull();
+    // Offline: nothing to validate against, selection passes through.
+    expect(resolveDefaultableModelSelection(null, legacy)).toBe(legacy);
+  });
+
+  it("resolves new tasks from draft, project, sticky, then provider defaults", () => {
+    const draft = { instanceId: ProviderInstanceId.make("codex"), model: "draft" };
+    const project = { instanceId: ProviderInstanceId.make("codex"), model: "project" };
+    const sticky = { instanceId: ProviderInstanceId.make("codex"), model: "sticky" };
+    const providerDefault = {
+      selection: { instanceId: ProviderInstanceId.make("codex"), model: "default" },
+      isDefault: true,
+    } as ModelOption;
+    const resolve = (
+      draftSelection: ModelSelection | null,
+      projectDefaultSelection: ModelSelection | null,
+      stickySelection: ModelSelection | null,
+    ) =>
+      resolveNewTaskModelSelection({
+        draftSelection,
+        projectDefaultSelection,
+        stickySelection,
+        modelOptions: [providerDefault],
+      });
+
+    expect(resolve(draft, project, sticky)).toBe(draft);
+    expect(resolve(null, project, sticky)).toBe(project);
+    expect(resolve(null, null, sticky)).toBe(sticky);
+    expect(resolve(null, null, null)).toBe(providerDefault.selection);
+
+    const unavailable = { ...providerDefault, isUnavailable: true };
+    expect(
+      resolveNewTaskModelSelection({
+        draftSelection: null,
+        projectDefaultSelection: null,
+        stickySelection: null,
+        modelOptions: [unavailable],
+      }),
+    ).toBeNull();
+  });
+
+  it("sends a stored draft model only after a pick made this session", () => {
+    const stale = {
+      instanceId: ProviderInstanceId.make("claudeAgent_2"),
+      model: "claude-opus-5",
+    };
+    expect(
+      resolveComposerModelPick({ pickedThisSession: false, draftSelection: stale }),
+    ).toBeNull();
+    expect(resolveComposerModelPick({ pickedThisSession: true, draftSelection: stale })).toEqual(
+      stale,
+    );
+    expect(resolveComposerModelPick({ pickedThisSession: true, draftSelection: undefined })).toBe(
+      null,
+    );
+  });
+});

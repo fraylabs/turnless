@@ -1,0 +1,41 @@
+<!doctype html><meta charset="utf-8"><title>Native select that syncs late</title>
+<form id="signup">
+<select id="mirror"></select><span id="mirror-label"></span>
+<select id="reset" style="margin-top:40px"></select><span id="reset-label"></span>
+<button type="submit">Send</button></form>
+<script type="module">
+import * as helpers from './extension/page.js';
+window.fixtureHelpers = helpers;
+const names = ['Albania','Saint Kitts & Nevis','Sierra Leone','Singapore','Sint Maarten','Slovakia','United Kingdom','United States'];
+for (let i = 0; names.length < 250; i++) names.push(`Zone ${String(i).padStart(3, '0')}`);
+names.sort((a, b) => a.localeCompare(b));
+window.fixtureEvents = { mirror: [], reset: [] }; window.fixtureSubmitted = false;
+window.fixtureSetup = () => {
+  for (const id of ['mirror', 'reset']) {
+    const select = document.getElementById(id);
+    select.innerHTML = names.map(name => `<option>${name}</option>`).join('');
+    select.value = 'United Kingdom';
+    document.getElementById(`${id}-label`).textContent = 'United Kingdom';
+    window.fixtureEvents[id] = [];
+  }
+};
+window.fixtureSetup();
+// A framework that syncs its model from the first change, ignores changes while it re-renders, then writes the model back.
+let busy = false;
+const mirror = document.getElementById('mirror');
+mirror.addEventListener('change', () => {
+  window.fixtureEvents.mirror.push(mirror.value);
+  if (busy) return;
+  busy = true; const model = mirror.value;
+  document.getElementById('mirror-label').textContent = model;
+  setTimeout(() => { mirror.value = model; busy = false; }, 500);
+});
+// A page that resets the value on a delayed timer.
+const reset = document.getElementById('reset');
+reset.addEventListener('change', () => {
+  window.fixtureEvents.reset.push(reset.value);
+  document.getElementById('reset-label').textContent = reset.value;
+  setTimeout(() => { reset.value = 'United Kingdom'; document.getElementById('reset-label').textContent = 'United Kingdom'; }, 500);
+});
+document.querySelector('#signup').addEventListener('submit', e => { e.preventDefault(); window.fixtureSubmitted = true; });
+</script>

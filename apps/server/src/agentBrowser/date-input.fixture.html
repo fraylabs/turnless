@@ -1,0 +1,9 @@
+<!doctype html><title>Date input fixture</title>
+<form id="signup"><input id="email" type="email"><input id="birth" type="date" style="width:200px;height:30px"><input id="at" type="time"><input id="month" type="month"><select id="pick"><option>A</option><option>B</option></select><button type="submit">Next</button></form>
+<script type="module">
+import * as helpers from './extension/page.js'; window.fixtureHelpers=helpers; window.events=[]; window.submitted=false;
+document.querySelector('#signup').addEventListener('submit',e=>{e.preventDefault();window.submitted=true;});
+for(const node of document.querySelectorAll('input'))
+ for(const name of ['input','change','mousedown','click'])
+  node.addEventListener(name,e=>window.events.push({id:node.id,name}));
+</script>
