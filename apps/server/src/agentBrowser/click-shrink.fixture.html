@@ -8,7 +8,7 @@ const panel=document.getElementById('panel'), target=document.getElementById('ta
 panel.scrollTop=panel.scrollHeight;
 const rect=target.getBoundingClientRect();
 const x=rect.left+5,y=rect.top+5;
-const prepared=clickAt(x,y,'left',true,[],true);
+const prepared=clickAt(x,y,'left', [],true);
 window.parent.postMessage({stage:'prepared',prepared},'*');
 window.addEventListener('message',async event=>{
   if(event.data!=='resize-complete')return;

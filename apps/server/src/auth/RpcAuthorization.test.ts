@@ -34,9 +34,6 @@ describe("RPC authorization scopes", () => {
   });
 
   it("requires operate access to mutate a meeting or mark its transcript read", () => {
-    expect(requiredScopeForRpcMethod(WS_METHODS.turnlessMeetingList)).toBe(AuthOrchestrationReadScope);
-    expect(requiredScopeForRpcMethod(WS_METHODS.turnlessMeetingTranscript)).toBe(AuthOrchestrationOperateScope);
-    expect(requiredScopeForRpcMethod(WS_METHODS.turnlessMeetingMutate)).toBe(AuthOrchestrationOperateScope);
     expect(requiredScopeForRpcMethod(WS_METHODS.turnlessIssueList)).toBe(
       AuthOrchestrationReadScope,
     );

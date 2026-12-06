@@ -24,7 +24,7 @@ const test = (id) => {
   return blocked.reason==='target_covered' && detached.reason==='target_detached';
 };
 const span=document.querySelector('#continue-inner'), before=span.getBoundingClientRect();
-const prepared=clickAt(before.right-2,before.top+10,'left',true,[],true);
+const prepared=clickAt(before.right-2,before.top+10,'left', [],true);
 span.classList.add('shrunk');
 const resized=resolvePreparedClick();
 const spanPassed=prepared.target==='span' && Number.isFinite(resized.x) && document.elementFromPoint(resized.x,resized.y)===span;
@@ -33,10 +33,9 @@ cover.className='cover'; Object.assign(cover.style,{left:rect.left+'px',top:rect
 const covered=resolvePreparedClick().reason==='target_covered'; cover.remove();
 const submit=document.querySelector('#submit'); submit.append(span);
 const movedRect=span.getBoundingClientRect(), x=movedRect.left+5, y=movedRect.top+5;
-const reparented=resolvePreparedClick().reason==='target_replaced' && clickAt(x,y,'left',true,[],true,false,true).reason==='target_replaced';
-const submitBlocked=clickAt(x,y,'left',false,[],true).reason==='submit_pending';
+const reparented=resolvePreparedClick().reason==='target_replaced' && clickAt(x,y,'left', [],true,false,true).reason==='target_replaced';
 const group=document.querySelector('#centered-choice');
 globalThis.__turnlessPreparedClick={target:group,dx:150,dy:20}; group.classList.add('shrunk');
 const centered=resolvePreparedClick(), groupPassed=Number.isFinite(centered.x) && document.elementFromPoint(centered.x,centered.y)===group.firstElementChild;
-output.textContent = test('radio-label') && test('role-choice') && spanPassed && covered && reparented && submitBlocked && groupPassed ? 'PASS' : 'FAIL';
+output.textContent = test('radio-label') && test('role-choice') && spanPassed && covered && reparented && groupPassed ? 'PASS' : 'FAIL';
 </script>

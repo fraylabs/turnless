@@ -1,3 +1,4 @@
+import { ACCOUNTS_SETTINGS_PATH } from "../../components/settings/settingsSearch";
 import { Link } from "@tanstack/react-router";
 import { Button } from "../../components/ui/button";
 import type { HumanReadState } from "./ports";
@@ -28,7 +29,7 @@ export function FirstTeamNextStep() {
       <p className="text-sm text-muted-foreground">
         Sign in to Claude or Codex. Once your character starts, you can give it work here.
       </p>
-      <Button render={<Link to="/settings/ai-accounts" />}>Connect an account</Button>
+      <Button render={<Link to={ACCOUNTS_SETTINGS_PATH} />}>Connect an account</Button>
     </section>
   );
 }

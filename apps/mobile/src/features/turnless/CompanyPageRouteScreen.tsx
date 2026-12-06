@@ -13,20 +13,16 @@ import { useCompanyWorkspace } from "./CompanyWorkspace";
 import { bookmarkKey, bookmarkRoute } from "./bookmarks";
 import {
   COMPANY_PAGE_ROWS,
-  companyProjectIds,
   PINNED_KIND_LABEL,
   pinnedRows,
-  unreadBadge,
   type CompanyPageTarget,
 } from "./turnlessShell";
 import { useBookmarks } from "./useBookmarks";
-import { useMeetingsSummary } from "./useMeetingsSummary";
 import { useTurnlessCompany } from "./useTurnlessCompany";
 
 const SUBTITLE: Record<CompanyPageTarget, string> = {
   Rules: "What the company decided",
   Search: "",
-  Meetings: "Running now and earlier",
   Board: "Notes the characters sent everyone",
   Skills: "Each owner's skills, roles, the library",
   settings: "Accounts, folders, the vault's screens",
@@ -40,7 +36,7 @@ function Chevron() {
 
 /**
  * The company's own page (tap the company's name on the Company tab): Pinned projects and vault
- * screens, search, the company's rules, meetings with their unread count, messages, Skills and
+ * screens, search, the company's rules, messages, Skills and
  * Settings.
  */
 export function CompanyPageRouteScreen({
@@ -70,7 +66,6 @@ function CompanyPage({ environmentId }: { readonly environmentId: EnvironmentId 
   const company = useTurnlessCompany(environmentId);
   const { current } = company;
   const { bookmarks } = useBookmarks();
-  const meetings = useMeetingsSummary(environmentId, companyProjectIds(current));
   const pinned = pinnedRows(bookmarks);
 
   const open = (target: CompanyPageTarget) => {
@@ -151,32 +146,21 @@ function CompanyPage({ environmentId }: { readonly environmentId: EnvironmentId 
       ) : null}
 
       <View className="mx-4 mt-2 overflow-hidden rounded-[20px] border border-border bg-card">
-        {COMPANY_PAGE_ROWS.map((row, index) => {
-          const badge = row.target === "Meetings" ? unreadBadge(meetings.unread) : "";
-          return (
-            <Pressable
-              key={row.id}
-              accessibilityRole="button"
-              accessibilityLabel={badge ? `${row.title}, ${badge} unread` : row.title}
-              onPress={() => open(row.target)}
-              className={`flex-row items-center gap-3 px-4 py-3.5 active:opacity-70 ${index > 0 ? "border-t border-border-subtle" : ""}`}
-            >
-              <View className="min-w-0 flex-1">
-                <Text className="font-t3-bold text-base text-foreground">{row.title}</Text>
-                <Text className="text-sm text-foreground-muted">{SUBTITLE[row.target]}</Text>
-              </View>
-              {badge ? (
-                <View
-                  testID="meetings-unread"
-                  className="min-w-[22px] items-center rounded-full bg-subtle px-2 py-0.5"
-                >
-                  <Text className="text-xs text-foreground-muted">{badge}</Text>
-                </View>
-              ) : null}
-              <Chevron />
-            </Pressable>
-          );
-        })}
+        {COMPANY_PAGE_ROWS.map((row, index) => (
+          <Pressable
+            key={row.id}
+            accessibilityRole="button"
+            accessibilityLabel={row.title}
+            onPress={() => open(row.target)}
+            className={`flex-row items-center gap-3 px-4 py-3.5 active:opacity-70 ${index > 0 ? "border-t border-border-subtle" : ""}`}
+          >
+            <View className="min-w-0 flex-1">
+              <Text className="font-t3-bold text-base text-foreground">{row.title}</Text>
+              <Text className="text-sm text-foreground-muted">{SUBTITLE[row.target]}</Text>
+            </View>
+            <Chevron />
+          </Pressable>
+        ))}
       </View>
     </ScrollView>
   );

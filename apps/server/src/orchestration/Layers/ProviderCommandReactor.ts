@@ -35,13 +35,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
-import { HostProcessEnvironment } from "@t3tools/shared/hostProcess";
-import * as SqlClient from "effect/unstable/sql/SqlClient";
 
-import { make as makeBoardView } from "../../board/BoardViewService.ts";
-import { acceptDirectTree, directTree } from "../../coordination/DirectTree.ts";
-import { conversationOf } from "../../coordination/ViewShown.ts";
-import { historyTreeSeats } from "../../turnless/historyTree.ts";
 
 import { HostPowerMonitor } from "../../background/HostPowerMonitor.ts";
 import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
@@ -374,9 +368,6 @@ function buildGeneratedWorktreeBranchName(raw: string): string {
 
 const make = Effect.gen(function* () {
   const crypto = yield* Crypto.Crypto;
-  const environment = yield* HostProcessEnvironment;
-  const sql = yield* SqlClient.SqlClient;
-  const boardView = yield* makeBoardView(environment.TURNLESS_EXPERIMENT_ROOT);
   const orchestrationEngine = yield* OrchestrationEngineService;
   const projectionSnapshotQuery = yield* ProjectionSnapshotQuery;
   const providerAuthService = yield* ProviderAuthService;
@@ -1957,37 +1948,11 @@ const make = Effect.gen(function* () {
     }
 
     yield* awaitAdmission;
-    const root = environment.TURNLESS_EXPERIMENT_ROOT;
-    const memory = root && !event.payload.requiresTurnlessTool && historyTreeSeats(root).has(thread.id)
-      ? yield* Effect.gen(function* () {
-          const [state] = yield* sql<{ compacted: string | null; cursor: string | null }>`
-            SELECT (SELECT max(created_at) FROM projection_thread_activities
-              WHERE thread_id=${thread.id} AND kind='context-compaction') AS compacted,
-              (SELECT resume_cursor_json FROM provider_session_runtime
-              WHERE thread_id=${thread.id}) AS cursor`;
-          return yield* boardView.humanReadProject(thread.projectId, (store) =>
-            directTree(store, root, thread.id, {
-              conversation: conversationOf(state?.cursor),
-              compacted: state?.compacted ?? "",
-            }, Math.max(0, 110_000 - (sendTurnRequest.value.input?.length ?? 0))),
-          );
-        }).pipe(Effect.catchCause((cause) => Cause.hasInterrupts(cause)
-          ? Effect.failCause(cause)
-          : Effect.logWarning("Could not prepare direct history delivery", cause).pipe(Effect.as(undefined))))
-      : undefined;
-    const providerInput = memory
-      ? { ...sendTurnRequest.value, input: memory.text + (sendTurnRequest.value.input ?? "") }
-      : sendTurnRequest.value;
     yield* (
       event.payload.requiresTurnlessTool
-        ? providerService.sendTurn(providerInput, { requiresTurnlessTool: true })
-        : providerService.sendTurn(providerInput)
+        ? providerService.sendTurn(sendTurnRequest.value, { requiresTurnlessTool: true })
+        : providerService.sendTurn(sendTurnRequest.value)
     ).pipe(
-      Effect.tap(() => memory
-        ? boardView.humanWrite(thread.projectId, (store) => acceptDirectTree(store, memory.note)).pipe(
-            Effect.catchCause((cause) => Effect.logWarning("Could not record direct history delivery", cause)),
-          )
-        : Effect.void),
       Effect.tap((accepted) =>
         orchestrationEngine
           .dispatch({

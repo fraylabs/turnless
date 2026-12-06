@@ -1,3 +1,4 @@
+import { ACCOUNTS_SETTINGS_PATH } from "../settings/settingsSearch";
 import { memo } from "react";
 import { Link } from "@tanstack/react-router";
 import { describeProblem } from "@t3tools/shared/humanProblem";
@@ -66,7 +67,7 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
             Fix account
           </Link>
         ) : problem.action === "open-accounts" ? (
-          <Link to="/settings/ai-accounts" className="shrink-0 text-sm underline">
+          <Link to={ACCOUNTS_SETTINGS_PATH} className="shrink-0 text-sm underline">
             Open accounts
           </Link>
         ) : null}

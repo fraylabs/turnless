@@ -4,7 +4,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { BoardStore } from "@turnless/board-engine";
-import { claudeSeatCompactionPolicy } from "../seatCompactionPolicy.ts";
+import { claudeSeatCodeModePolicy } from "../seatCodeModePolicy.ts";
+import { AGENT_RUN_PREFIX, clearAgentRunSeat, setAgentRunSeat } from "../../mcp/agentRunSeats.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type {
   Options as ClaudeQueryOptions,
@@ -199,7 +200,7 @@ function makeHarness(config?: {
   readonly instanceId?: ProviderInstanceId;
   readonly scopedLimitNames?: ClaudeAdapterLiveOptions["scopedLimitNames"];
   readonly environment?: ClaudeAdapterLiveOptions["environment"];
-  readonly seatCompactionLimit?: ClaudeAdapterLiveOptions["seatCompactionLimit"];
+  readonly seatCodeMode?: ClaudeAdapterLiveOptions["seatCodeMode"];
   readonly isBoardCharacter?: ClaudeAdapterLiveOptions["isBoardCharacter"];
   readonly isNewChat?: ClaudeAdapterLiveOptions["isNewChat"];
   readonly memoryConfigDirs?: ClaudeAdapterLiveOptions["memoryConfigDirs"];
@@ -217,7 +218,7 @@ function makeHarness(config?: {
     ...(config?.environment ? { environment: config.environment } : {}),
     ...(config?.instanceId ? { instanceId: config.instanceId } : {}),
     ...(config?.scopedLimitNames ? { scopedLimitNames: config.scopedLimitNames } : {}),
-    ...(config?.seatCompactionLimit ? { seatCompactionLimit: config.seatCompactionLimit } : {}),
+    ...(config?.seatCodeMode ? { seatCodeMode: config.seatCodeMode } : {}),
     ...(config?.isBoardCharacter ? { isBoardCharacter: config.isBoardCharacter } : {}),
     ...(config?.isNewChat ? { isNewChat: config.isNewChat } : {}),
     ...(config?.memoryConfigDirs ? { memoryConfigDirs: config.memoryConfigDirs } : {}),
@@ -494,33 +495,6 @@ describe("ClaudeAdapterLive", () => {
     );
   });
 
-  it.effect("adds history memory rules only for a configured seat", () =>
-    Effect.gen(function* () {
-      const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "history-adapter-"));
-      const seat = ThreadId.make("f0000007-0000-8000-b000-000000000007");
-      try {
-        for (const state of ["disabled", "pending", "partial", "ready"] as const) {
-          NodeFS.writeFileSync(NodePath.join(root, "history-tree-seats.json"), state === "disabled" ? "[]" : `["${seat}"]`);
-          const dir = NodePath.join(root, "history-tree");
-          NodeFS.mkdirSync(dir, { recursive: true });
-          NodeFS.writeFileSync(NodePath.join(dir, `${seat}.v2.json`), '{"version":2,"leaves":[{"src":"m:old","at":"2026-11-01T00:00:00Z","kind":"agent"},{"src":"m:two","at":"2026-11-03T00:00:00Z","kind":"agent"},{"src":"m:one","at":"2026-11-04T00:00:00Z","kind":"agent"}],"view":{"parts":[[0,0],[0,1],[0,2]],"batch":false},"seen":{"parts":[],"batch":false}}');
-          const newer = '{"l":0,"i":1,"text":"agent: yesterday"}\n{"l":0,"i":2,"text":"agent: today"}\n';
-          NodeFS.writeFileSync(NodePath.join(dir, `${seat}.v3.lines.jsonl`), state === "ready" ? newer + '{"l":0,"i":0,"text":"agent: old"}\n' : state === "partial" ? newer : "");
-          const harness = makeHarness();
-          yield* Effect.gen(function* () {
-            const adapter = yield* ClaudeAdapter;
-            yield* adapter.startSession({ threadId: seat, provider: ProviderDriverKind.make("claudeAgent"), runtimeMode: "full-access" });
-            const prompt = harness.getLastCreateQueryInput()?.options.systemPrompt;
-            assert.equal(typeof prompt === "object" && "append" in prompt && (prompt.append ?? "").includes("## Your long memory"), state === "ready" || state === "partial");
-          }).pipe(
-            Effect.provideService(Random.Random, makeDeterministicRandomService()),
-            Effect.provide(harness.layer.pipe(Layer.provide(Layer.succeed(HostProcessEnvironment, { TURNLESS_EXPERIMENT_ROOT: root })))),
-          );
-        }
-      } finally { NodeFS.rmSync(root, { recursive: true, force: true }); }
-    }),
-  );
-
   it.effect("introduces native Board coordination when the Claude MCP session is attached", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {
@@ -659,13 +633,9 @@ describe("ClaudeAdapterLive", () => {
           {
             cap: options?.env?.CLAUDE_CODE_DISABLE_1M_CONTEXT,
             model: options?.model,
-            autoCompactWindow:
-              typeof options?.settings === "object" && "autoCompactWindow" in options.settings
-                ? options.settings.autoCompactWindow
-                : undefined,
             maxTokens: usage._tag === "Some" ? usage.value.payload.usage.maxTokens : undefined,
           },
-          { cap: "1", model: "claude-opus-5-5", autoCompactWindow: undefined, maxTokens: 200_000 },
+          { cap: "1", model: "claude-opus-5-5", maxTokens: 200_000 },
         );
       }).pipe(
         Effect.provideService(Random.Random, makeDeterministicRandomService()),
@@ -703,47 +673,67 @@ describe("ClaudeAdapterLive", () => {
     );
   });
 
-  it.effect("passes the configured auto-compaction window to Claude", () => {
-    const harness = makeHarness({ claudeConfig: { autoCompactWindow: "300000" } });
-    return Effect.gen(function* () {
-      const adapter = yield* ClaudeAdapter;
-      yield* adapter.startSession({
-        threadId: THREAD_ID,
-        provider: ProviderDriverKind.make("claudeAgent"),
-        runtimeMode: "full-access",
-      });
-
-      const options = harness.getLastCreateQueryInput()?.options;
-      assert.deepEqual(options?.settings, { autoCompactWindow: 300000 });
-      assert.deepEqual(options?.supportedDialogKinds, ["resume_return"]);
-    }).pipe(
-      Effect.provideService(Random.Random, makeDeterministicRandomService()),
-      Effect.provide(harness.layer),
-    );
-  });
-
-  it.effect.each([true, false])("loads a real Board pilot only for an active seat: %s", (active) => {
-    const root = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "claude-pilot-")));
-    const database = NodePath.join(root, "board.sqlite");
-    const board = new BoardStore({ path: database });
-    try {
-      board.db.exec("CREATE TABLE turnless_agent_roster(native_thread_id TEXT,lifecycle TEXT)");
-      board.db.prepare("INSERT INTO turnless_agent_roster VALUES(?,?)").run(THREAD_ID, active ? "active" : "archived");
-    } finally { board.close(); }
-    NodeFS.writeFileSync(NodePath.join(root, ".turnless-experiment"), "");
-    NodeFS.writeFileSync(NodePath.join(root, "board-view.json"), encodeUnknownJsonString({ version: "turnless.board-view.v2", projects: [{ projectId: "p", title: "Project", database }] }), { mode: 0o600 });
-    NodeFS.writeFileSync(NodePath.join(root, "seat-compaction.json"), encodeUnknownJsonString({ seats: { [THREAD_ID]: { claude: 100_000 } } }), { mode: 0o600 });
-    const harness = makeHarness({ claudeConfig: { autoCompactWindow: "500000" }, ...claudeSeatCompactionPolicy(root) });
-    return Effect.gen(function* () {
-      const adapter = yield* ClaudeAdapter;
-      yield* adapter.startSession({ threadId: THREAD_ID, provider: ProviderDriverKind.make("claudeAgent"), runtimeMode: "full-access" });
-      assert.deepEqual(harness.getLastCreateQueryInput()?.options.settings, { autoCompactWindow: active ? 100_000 : 500_000 });
-    }).pipe(
-      Effect.ensuring(Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true }))),
-      Effect.provideService(Random.Random, makeDeterministicRandomService()),
-      Effect.provide(harness.layer),
-    );
-  });
+  it.effect.each([true, false])(
+    "turns Code Mode on for a pilot seat and the agent runs it starts: %s",
+    (active) => {
+      const root = NodeFS.realpathSync(
+        NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "claude-code-mode-")),
+      );
+      const database = NodePath.join(root, "board.sqlite");
+      const board = new BoardStore({ path: database });
+      try {
+        board.db.exec("CREATE TABLE turnless_agent_roster(native_thread_id TEXT,lifecycle TEXT)");
+        board.db
+          .prepare("INSERT INTO turnless_agent_roster VALUES(?,?)")
+          .run(THREAD_ID, active ? "active" : "archived");
+      } finally {
+        board.close();
+      }
+      NodeFS.writeFileSync(NodePath.join(root, ".turnless-experiment"), "");
+      NodeFS.writeFileSync(
+        NodePath.join(root, "board-view.json"),
+        encodeUnknownJsonString({
+          version: "turnless.board-view.v2",
+          projects: [{ projectId: "p", title: "Project", database }],
+        }),
+        { mode: 0o600 },
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(root, "seat-code-mode.json"),
+        encodeUnknownJsonString({ seats: { [THREAD_ID]: { claude: true } } }),
+        { mode: 0o600 },
+      );
+      const policy = claudeSeatCodeModePolicy(root);
+      const runOfSeat = `${AGENT_RUN_PREFIX}code-mode-run`;
+      setAgentRunSeat(runOfSeat, THREAD_ID);
+      const harness = makeHarness(policy);
+      return Effect.gen(function* () {
+        // A run acts as its seat; a run with no seat, or another thread, gets nothing.
+        assert.equal(policy.seatCodeMode(runOfSeat), active);
+        assert.equal(policy.seatCodeMode(`${AGENT_RUN_PREFIX}code-mode-nobody`), false);
+        assert.equal(policy.seatCodeMode("another-thread"), false);
+        const adapter = yield* ClaudeAdapter;
+        yield* adapter.startSession({
+          threadId: THREAD_ID,
+          provider: ProviderDriverKind.make("claudeAgent"),
+          runtimeMode: "full-access",
+        });
+        assert.deepEqual(
+          harness.getLastCreateQueryInput()?.options.settings,
+          active ? { env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: "1" } } : undefined,
+        );
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            clearAgentRunSeat(runOfSeat);
+            NodeFS.rmSync(root, { recursive: true, force: true });
+          }),
+        ),
+        Effect.provideService(Random.Random, makeDeterministicRandomService()),
+        Effect.provide(harness.layer),
+      );
+    },
+  );
 
   it.effect("refuses a sub-agent's Board messages, To-dos and task answers, not its parent's", () => {
     const harness = makeHarness();

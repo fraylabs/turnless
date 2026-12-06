@@ -27,18 +27,16 @@ import {
   installTaskSchema,
   setTaskProjectEnabled,
 } from "../../../../turnless/modules/coordination/tasks.mjs";
-import { historyTreeResume } from "../turnless/historyTree.ts";
 import {
   DELIVERY_INPUT_CAP, finishDeliveryInput, finishDeliveryNotes, fitLongMemory, prepareDeliveryInput,
 } from "./TaskDelivery.ts";
 
 describe("delivery input cap", () => {
-  it("fits an oversized fresh-session delivery under the cap, cutting the oldest history first", () => {
+  it("fits an oversized fresh-session delivery under the cap", () => {
     const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "turnless-input-cap-"));
     const store = new BoardStore({ path: NodePath.join(dir, "board.sqlite") });
     try {
       const seat = "f0000007-0000-8000-b000-000000000007";
-      NodeFS.writeFileSync(NodePath.join(dir, "history-tree-seats.json"), JSON.stringify([seat]));
       store.register(["author", "operator"].map((id) => ({ id, title: id })));
       installCoordinationSource(store);
       installTaskSchema(store);
@@ -54,55 +52,21 @@ describe("delivery input cap", () => {
         { actor: "author", projectId: "p", memberIds: ["author", "operator"] },
         { key: "heartbeat", id: "heartbeat", owner: "operator", title: "Heartbeat", body },
       );
-      // A long memory of 2,000 lines, about 150 KB on its own.
-      const tree = NodePath.join(dir, "history-tree");
-      NodeFS.mkdirSync(tree);
-      const count = 2_000;
-      const leaves = Array.from({ length: count }, (_, i) => ({
-        src: `m:${i}`,
-        at: "2026-11-02T01:00:00Z",
-        kind: "agent",
-      }));
-      NodeFS.writeFileSync(
-        NodePath.join(tree, `${seat}.v2.json`),
-        JSON.stringify({
-          version: 2,
-          leaves,
-          view: { parts: leaves.map((_, i) => [0, i]), batch: false },
-          seen: { parts: [], batch: false },
-        }),
-      );
-      NodeFS.writeFileSync(
-        NodePath.join(tree, `${seat}.v3.lines.jsonl`),
-        leaves
-          .map(
-            (_, i) =>
-              `${JSON.stringify({ l: 0, i, text: `agent: line ${i} ${"h".repeat(60)}` })}\n`,
-          )
-          .join(""),
-      );
       const notes = "n".repeat(16_000);
       const next = nextDeliveries(store, "p")[0]!;
       const task = beginDelivery(store, next.eventId)!;
       const batch = prepareDeliveryInput(store, {
         mode: "task", projectId: "p", owner: "operator", task: { ...task, notes },
       })!;
-      expect(batch.fixed + historyTreeResume(dir, seat!).length).toBeGreaterThan(DELIVERY_INPUT_CAP);
-
       const who = { actor: "operator", nativeThreadId: seat!, projectId: "p" };
       const { longMemory } = fitLongMemory(
         batch.fixed,
         (room) => whereYouAreView(store, who, undefined, room),
-        (room) => historyTreeResume(dir, seat!, room),
       );
       const input = finishDeliveryInput(store, batch, { longMemory });
       expect(input.length).toBeLessThan(DELIVERY_INPUT_CAP);
       expect(input).toContain(body);
       expect(input).toContain("Your open tasks:");
-      expect(input).toContain(`agent: line ${count - 1} `);
-      expect(input).not.toContain("agent: line 0 ");
-      expect(input).toContain("older lines were cut to fit this delivery; use history.search for omitted history");
-      expect(input).toContain("history.view shows this view again");
     } finally {
       store.close();
       NodeFS.rmSync(dir, { recursive: true, force: true });
@@ -149,7 +113,6 @@ describe("delivery input cap", () => {
         const text = finishDeliveryInput(store, input, kind === "citations" ? {} : {
           longMemory: large,
           shown: { text: "", key: "view", hash: "seen" },
-          treeShown: { text: "", key: "tree", hash: "seen" },
         });
         expect(expandAssistantCitationsForProvider(text).length).toBeLessThan(DELIVERY_INPUT_CAP);
         expect(text.includes("End of large context")).toBe(false);
@@ -209,7 +172,7 @@ describe("delivery input cap", () => {
       const batch = prepareDeliveryInput(store, {
         mode: "task", projectId: "p", owner: "recipient", task: { ...begun, notes }, before,
       })!;
-      const { longMemory } = fitLongMemory(batch.fixed, null, (room) => "h".repeat(room));
+      const { longMemory } = fitLongMemory(batch.fixed, (room) => ({ text: "h".repeat(room), seen: [] }));
       const input = finishDeliveryInput(store, batch, { longMemory });
       expect(input.length).toBeLessThan(DELIVERY_INPUT_CAP);
       expect(input).toContain(body);

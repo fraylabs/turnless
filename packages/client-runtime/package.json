@@ -4,7 +4,6 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    "./meeting-lines": {"types": "./src/meetingLines.ts", "default": "./src/meetingLines.ts"},
     "./issue-groups": {"types": "./src/issueGroups.ts", "default": "./src/issueGroups.ts"},
     "./character-list": {"types": "./src/characterList.ts", "default": "./src/characterList.ts"},
     "./load-balancing": {

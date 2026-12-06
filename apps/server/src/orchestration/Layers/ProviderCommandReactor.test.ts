@@ -7,11 +7,8 @@ import { guardClientTurnStartModelSelection } from "../clientModelSelectionGuard
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { HostProcessEnvironment } from "@t3tools/shared/hostProcess";
 import { BoardStore } from "@turnless/board-engine";
 import { ensureProjectBoards } from "../../board/AutoProjectBoards.ts";
-import { readTreeShown } from "../../coordination/ViewShown.ts";
-import { directTree } from "../../coordination/DirectTree.ts";
 
 import {
   ModelSelection,
@@ -215,7 +212,6 @@ describe("ProviderCommandReactor", () => {
     readonly tryHandlePromptCommandEffect?: ProviderAuthService["Service"]["tryHandlePromptCommand"];
     /** Run the reactor on a TestClock set to the current time. */
     readonly testClock?: boolean;
-    readonly treeRoot?: string;
     readonly threadId?: string;
   }) {
     const now = "2026-01-01T00:00:00.000Z";
@@ -537,7 +533,6 @@ describe("ProviderCommandReactor", () => {
       Layer.provideMerge(HostPowerMonitor.layerTest),
       Layer.provideMerge(SqlitePersistenceMemory),
       Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDir)),
-      Layer.provideMerge(Layer.succeed(HostProcessEnvironment, { TURNLESS_EXPERIMENT_ROOT: input?.treeRoot })),
       Layer.provideMerge(NodeServices.layer),
     );
     runtime = ManagedRuntime.make(
@@ -2374,75 +2369,6 @@ describe("ProviderCommandReactor", () => {
       expect(harness.sendTurn.mock.calls[0]?.[0].input).toBe("continue the same request");
     },
   );
-
-  it.each([[true, false], [false, false], [true, true], [false, true]])("sends the tree on the first direct prompt and acknowledges only on acceptance (%s, queued=%s)", async (accepted, queued) => {
-    const seat = "f0000008-0000-4000-8000-000000000001";
-    const root = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "direct-tree-")));
-    createdBaseDirs.add(root);
-    NodeFS.writeFileSync(NodePath.join(root, ".turnless-experiment"), "test");
-    ensureProjectBoards(root, [{ id: "project-1", title: "Provider Project" }]);
-    NodeFS.writeFileSync(NodePath.join(root, "history-tree-seats.json"), JSON.stringify([seat]));
-    const dir = NodePath.join(root, "history-tree");
-    NodeFS.mkdirSync(dir);
-    const leaves = [{ src: "m:0", at: "2026-01-01T00:00:00Z", kind: "agent" }];
-    NodeFS.writeFileSync(NodePath.join(dir, `${seat}.v2.json`), JSON.stringify({ version: 2, leaves, view: { parts: [[0, 0]], batch: false }, seen: { parts: [], batch: false } }));
-    NodeFS.writeFileSync(NodePath.join(dir, `${seat}.v3.lines.jsonl`), JSON.stringify({ l: 0, i: 0, text: "agent: earlier" }) + "\n");
-    const harness = await createHarness({ treeRoot: root, threadId: seat, ...(accepted ? {} : {
-      sendTurnEffect: () => Effect.fail(new ProviderAdapterRequestError({ provider: "codex", method: "turn/start", detail: "Connection lost" })),
-    }) });
-    const now = "2026-01-01T00:01:00.000Z";
-    const profile = JSON.parse(NodeFS.readFileSync(NodePath.join(root, "board-view.json"), "utf8"));
-    const before = new BoardStore({ path: profile.projects[0].database });
-    try {
-      expect(directTree(before, root, seat, { conversation: null, compacted: now }, 0)).toBeUndefined();
-      expect(directTree(before, root, "f0000008-0000-4000-8000-000000000002", { conversation: null, compacted: now }, 110_000)).toBeUndefined();
-      expect(readTreeShown(before, seat)).toBeUndefined();
-    } finally { before.close(); }
-    if (queued) {
-      await Effect.runPromise(harness.engine.dispatch({
-        type: "thread.session.set", commandId: CommandId.make("busy"), threadId: ThreadId.make(seat), createdAt: now,
-        session: { threadId: ThreadId.make(seat), providerInstanceId: ProviderInstanceId.make("codex"), providerName: "codex", status: "running", runtimeMode: "approval-required", activeTurnId: asTurnId("prior"), lastError: null, updatedAt: now },
-      }));
-      await Effect.runPromise(harness.engine.dispatch({
-        type: "thread.turn.start", commandId: CommandId.make("queue"), threadId: ThreadId.make(seat), queueIfBusy: true,
-        message: { messageId: asMessageId("direct-1"), role: "user", text: "hello", attachments: [] },
-        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE, runtimeMode: "approval-required", createdAt: now,
-      }));
-    }
-    await Effect.runPromise(harness.engine.dispatch({
-      type: "thread.activity.append", commandId: CommandId.make("compact"), threadId: ThreadId.make(seat), createdAt: now,
-      activity: { id: EventId.make("compact-1"), kind: "context-compaction", summary: "Compacted", tone: "info", turnId: null, createdAt: now, payload: {} },
-    }));
-    if (queued) {
-      await Effect.runPromise(harness.engine.dispatch({
-        type: "thread.session.set", commandId: CommandId.make("ready"), threadId: ThreadId.make(seat), createdAt: now,
-        session: { threadId: ThreadId.make(seat), providerInstanceId: ProviderInstanceId.make("codex"), providerName: "codex", status: "ready", runtimeMode: "approval-required", activeTurnId: null, lastError: null, updatedAt: now },
-      }));
-      await Effect.runPromise(harness.engine.dispatch({ type: "thread.queue.drain", commandId: CommandId.make("drain"), threadId: ThreadId.make(seat), createdAt: now }));
-    } else {
-      await Effect.runPromise(harness.engine.dispatch({
-        type: "thread.turn.start", commandId: CommandId.make("direct"), threadId: ThreadId.make(seat),
-        message: { messageId: asMessageId("direct-1"), role: "user", text: "hello", attachments: [] },
-        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE, runtimeMode: "approval-required", createdAt: now,
-      }));
-    }
-    await waitFor(() => harness.sendTurn.mock.calls.length === 1);
-    expect(harness.sendTurn.mock.calls[0]?.[0].input).toContain("Your long memory");
-    if (accepted) {
-      await waitFor(() => {
-        const store = new BoardStore({ path: profile.projects[0].database });
-        try { return readTreeShown(store, seat)?.compacted === now; }
-        finally { store.close(); }
-      });
-    } else await harness.drain();
-    const store = new BoardStore({ path: profile.projects[0].database });
-    try {
-      const receipt = readTreeShown(store, seat);
-      expect(receipt?.compacted).toBe(accepted ? now : undefined);
-      const current = { conversation: receipt?.conversation ?? null, compacted: now };
-      expect(Boolean(directTree(store, root, seat, current, 110_000))).toBe(!accepted);
-    } finally { store.close(); }
-  });
 
   it("reacts to thread.turn.start by ensuring session and sending provider turn", async () => {
     const harness = await createHarness();

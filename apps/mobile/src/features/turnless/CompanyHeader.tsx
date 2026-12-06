@@ -21,7 +21,6 @@ export interface CompanyHeaderCounts {
 export function CompanyHeader(props: {
   readonly name: string;
   readonly counts: CompanyHeaderCounts | null;
-  readonly unread: boolean;
   readonly menu: ReadonlyArray<CompanyMenuItem>;
   readonly tab: CompanyTab;
   readonly onTab: (tab: CompanyTab) => void;
@@ -46,12 +45,6 @@ export function CompanyHeader(props: {
                 {props.name.trim().slice(0, 1).toUpperCase() || "?"}
               </Text>
             </View>
-            {props.unread ? (
-              <View
-                testID="company-unread-dot"
-                className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border border-card bg-foreground-muted"
-              />
-            ) : null}
           </View>
           <View className="min-w-0 flex-1">
             <Text numberOfLines={1} className="font-t3-bold text-base text-foreground">

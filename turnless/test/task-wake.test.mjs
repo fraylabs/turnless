@@ -1,7 +1,7 @@
 // Copyright (c) 2026 BRAIN TRUST PRIVATE LIMITED (Fray)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatTaskWake } from "../modules/coordination/task-wake.mjs";
+import { TODO_NEXT_ACTION, formatTaskWake } from "../modules/coordination/task-wake.mjs";
 const base = {
   event: { task_id: "sync", version: 3, reason: "answered" },
   message: {
@@ -50,4 +50,17 @@ test("question preserves exact reply identity", () => {
     }),
     /questionId=q3/,
   );
+});
+test("on an issues-only Board the wake asks for no task.dispose", () => {
+  const text = formatTaskWake({
+    ...base,
+    event: { ...base.event, reason: "assigned" },
+    task: { next_action: null },
+    finishes: true,
+  });
+  assert.ok(!text.includes("task.dispose"));
+  assert.match(text, /When your turn ends, this work is finished\./);
+  const todo = formatTaskWake({ ...base, task: { next_action: TODO_NEXT_ACTION }, finishes: true });
+  assert.ok(!todo.includes("dispose"));
+  assert.match(todo, /Act on the user's answer\./);
 });

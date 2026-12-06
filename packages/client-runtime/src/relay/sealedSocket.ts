@@ -9,6 +9,15 @@ import * as Socket from "effect/unstable/socket/Socket";
 export interface RelayFrameCodec {
   readonly seal: (plaintext: string) => string;
   readonly open: (sealed: string) => string;
+  /**
+   * Opens this socket, when the codec's key belongs with headers the socket must carry (a phone's
+   * relay session). Bound to this codec, so a socket never carries one session's name while sealing
+   * with another's key. Unset: the usual WebSocket constructor.
+   */
+  readonly webSocketConstructor?: (
+    url: string,
+    protocols?: string | Array<string> | undefined,
+  ) => globalThis.WebSocket;
 }
 
 const refused = (reason: string) =>

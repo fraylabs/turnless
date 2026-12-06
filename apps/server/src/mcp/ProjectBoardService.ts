@@ -74,19 +74,18 @@ import {
 import { threadSearch, type ThreadSearchRequest } from "./toolkits/board/threadSearch.ts";
 import { ImagePurgeUnavailable, runImagePurge, type ImagePurgeRunInput } from "../turnless/imagePurgeRun.ts";
 import { ImagePurgeRefused } from "../turnless/imagePurgeStore.ts";
-import { historyTreeCommand, type HistoryTreeRequest } from "../turnless/historyTree.ts";
 import { readCompanyServiceSeats } from "../../../../turnless/modules/company-seat-settings.mjs";
 import { companyBasicsRoot, companyNameFor } from "../board/CompanyDirectory.ts";
 import { skillRepoPath, withSkillTransaction } from "../../../../turnless/modules/coordination/skills.mjs";
 import { writeTaskScratchManifest } from "../coordination/TaskScratchManifest.ts";
 import { sendLinkedMessage } from "../../../../turnless/modules/coordination/messages.mjs";
+import { issuesOnlyRefusal, issuesOnlyRefuses } from "./issuesOnly.ts";
 import {
   BOARDS_LINK,
   type BoardSeat,
   MESSAGE_LINK_FILE,
   MessageLinkConfig,
   crossBoardRoute,
-  linkStandIn,
   seatStandIn,
 } from "./MessageLink.ts";
 
@@ -184,6 +183,7 @@ const decodeIssuesConfig = Schema.decodeUnknownEffect(
       boards: Schema.optionalKey(
         Schema.Record(Schema.String, Schema.String.check(Schema.isPattern(/^\S+$/))),
       ),
+      issuesOnly: Schema.optionalKey(Schema.Boolean),
     }),
   ),
 );
@@ -191,6 +191,8 @@ const decodeIssuesConfig = Schema.decodeUnknownEffect(
 export interface IssuesConfig {
   readonly lead?: string;
   readonly boards?: Readonly<Record<string, string>>;
+  /** This company's Boards run work as issues alone (see issuesOnly.ts). */
+  readonly issuesOnly?: boolean;
 }
 
 /**
@@ -593,6 +595,11 @@ export class ProjectBoardService extends Context.Service<
       scope: ProjectBoardScope,
       input: CompanyRequest,
     ) => Effect.Effect<unknown, ProjectBoardFailure>;
+    /**
+     * Whether this project's company runs its work as issues alone. An unreadable
+     * issues file reads as false: the old commands keep working.
+     */
+    readonly issuesOnly?: (projectId: string) => Effect.Effect<boolean>;
     /** The current company basics text, or "" when none are set or no data root exists. */
     readonly companyText: Effect.Effect<string, ProjectBoardFailure>;
     readonly companyTextFor: (projectId: string) => Effect.Effect<string, ProjectBoardFailure>;
@@ -617,11 +624,6 @@ export class ProjectBoardService extends Context.Service<
     ) => Effect.Effect<unknown, ProjectBoardFailure>;
     /** thread.images.purge, after the caller was authorized: counts only. */
     readonly imagePurge?: (input: ImagePurgeRunInput) => Effect.Effect<unknown, ProjectBoardFailure>;
-    /** history.view and history.zoom: the caller's own history tree for configured seats. */
-    readonly historyTree?: (
-      scope: ProjectBoardScope,
-      input: HistoryTreeRequest,
-    ) => Effect.Effect<unknown, ProjectBoardFailure>;
   }
 >()("t3/mcp/ProjectBoardService") {}
 
@@ -874,6 +876,12 @@ export const make = Effect.fn("ProjectBoardService.make")(function* (
       ),
     );
 
+  const issuesOnly = (projectId: string): Effect.Effect<boolean> =>
+    readIssuesConfig(projectId).pipe(
+      Effect.map((config) => config?.issuesOnly === true),
+      Effect.orElseSucceed(() => false),
+    );
+
   const readMessageLink: Effect.Effect<MessageLinkConfig | undefined, ProjectBoardFailure> =
     Effect.gen(function* () {
       if (root === undefined || root.trim() === "" || !path.isAbsolute(root)) return undefined;
@@ -1083,6 +1091,11 @@ export const make = Effect.fn("ProjectBoardService.make")(function* (
 
   const runCommand: ProjectBoardService["Service"]["execute"] = (scope, input) =>
     Effect.gen(function* () {
+      const onlyIssues =
+        (input.command === "message" || issuesOnlyRefuses(input.command)) &&
+        (yield* issuesOnly(scope.projectId));
+      if (onlyIssues && input.command !== "message")
+        return yield* failure("permission_denied", issuesOnlyRefusal(input.command));
       const archived =
         input.command === "message" || (input.command === "roster.list" && input.includeArchived)
           ? yield* query
@@ -1107,12 +1120,11 @@ export const make = Effect.fn("ProjectBoardService.make")(function* (
         input.command === "inbox" ||
         input.command === "issue.assign" ||
         input.command === "issue.close" ||
-        input.command === "issue.update" ||
-        input.command === "outcome.update"
+        input.command === "issue.update"
           ? yield* readRosterAdministrators
           : [];
       const issuesConfig =
-        input.command.startsWith("issue.") || input.command.startsWith("outcome.")
+        input.command.startsWith("issue.")
           ? yield* readIssuesConfig(scope.projectId)
           : undefined;
       const recoverySeat =
@@ -1133,20 +1145,12 @@ export const make = Effect.fn("ProjectBoardService.make")(function* (
       )
         rosterAdministrators = [...rosterAdministrators, scope.setupMember];
       // Messages reach characters on every Board. message-link.json keeps only the
-      // names and titles its two seats go by across, and the meeting pair.
+      // names and titles its two seats go by across.
       const link =
         input.command === "message" ||
-        input.command === "meeting.start" ||
         input.command === "roster.list"
           ? yield* readMessageLink
           : undefined;
-      const meetingBoards = input.command === "meeting.start" && link
-        ? yield* listProjectBoards(root, "seat_mcp").pipe(
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-            Effect.provideService(Path.Path, path),
-            Effect.orElseSucceed(() => []),
-          )
-        : [];
       const boards =
         (input.command === "message" && input.to !== "team" && input.to !== "everyone") ||
         input.command === "roster.list"
@@ -1157,6 +1161,8 @@ export const make = Effect.fn("ProjectBoardService.make")(function* (
             )
           : undefined;
       return yield* run(scope, (store, membership, resolved) => {
+        if (onlyIssues && input.command === "message" && boards === undefined)
+          throw Error(issuesOnlyRefusal("message"));
         if (input.command === "message" && boards !== undefined) {
           const parent =
             typeof input.parentId === "string"
@@ -1209,6 +1215,7 @@ export const make = Effect.fn("ProjectBoardService.make")(function* (
             if (route !== "local" && "refused" in route) throw Error(route.refused);
             if (route !== "local") seat = route.seat;
           }
+          if (onlyIssues && seat === undefined) throw Error(issuesOnlyRefusal("message"));
           if (seat !== undefined) {
             // The reply comes back to this seat like any message, so it must be deliverable.
             bindTaskMembers(store, resolved.projectId, [
@@ -1447,17 +1454,6 @@ export const make = Effect.fn("ProjectBoardService.make")(function* (
           ...(issueLead === undefined ? {} : { issueLead }),
           ...(recoverySeat === undefined ? {} : { recoverySeat }),
           ...(issueLeadEntry === undefined ? {} : { issueLeadEntry }),
-          ...(input.command === "meeting.start" && root
-            ? { companyRoot: companyBasicsRoot(root, resolved.projectId) }
-            : {}),
-          ...(() => {
-            if (input.command !== "meeting.start" || !link) return undefined;
-            const local = link.seats.filter(seat => resolved.threads.some(thread => thread.id === seat.threadId && thread.archivedAt === null && resolved.attachedProjectIds.has(thread.projectId)));
-            if (local.length !== 1 || local[0]?.threadId !== resolved.invokingThreadId) return undefined;
-            const peer = link.seats.find(seat => seat !== local[0]);
-            if (!peer || !resolved.threads.some(thread => thread.id === peer.threadId && thread.archivedAt === null && !resolved.attachedProjectIds.has(thread.projectId) && meetingBoards.some(board => board.projectId === thread.projectId))) return undefined;
-            return {meetingLink:{alias:peer.alias,actor:linkStandIn(peer),title:peer.title}};
-          })(),
           nativeTurnId: (() => {
             const thread = resolved.threads.find((row) => row.id === resolved.invokingThreadId);
             return (
@@ -1918,6 +1914,7 @@ export const make = Effect.fn("ProjectBoardService.make")(function* (
     companyTextFor,
     otherSideOf,
     skillRepo,
+    issuesOnly,
   });
 });
 
@@ -1947,10 +1944,6 @@ export const layer = Layer.effect(
                   detail: isImagePurgeUnavailable(cause) ? cause.detail : "The image purge failed; nothing was changed.",
                 }),
           ),
-        ),
-      historyTree: (scope: ProjectBoardScope, input: HistoryTreeRequest) =>
-        historyTreeCommand(environment.TURNLESS_EXPERIMENT_ROOT, scope, input).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql.value),
         ),
     };
   }),

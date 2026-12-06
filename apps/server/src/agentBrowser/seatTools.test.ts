@@ -281,7 +281,7 @@ describe("private fill", () => {
     const { browser, calls } = fakeBrowser(config, (cmd) => cmd === "holdField" ? held : {});
     const provider = { create: async () => ({ providerHandle: "ph" }), consume: async () => { throw { providerErrorCode: `CODE_${reason.toUpperCase()}` }; }, revoke: async () => true } as LinkProvider;
     const { handle } = seatTools.secretCreate(browser, { site: "example", kind: "code" }, {} as LinkProvider);
-    await expect(seatTools.secretFill(browser, handle, provider)).rejects.toMatchObject({ code: `CODE_${reason.toUpperCase()}`, message: expect.stringContaining(reason === "no_mail_after" ? "create a new handle" : "Stop and report") });
+    await expect(seatTools.secretFill(browser, handle, provider)).rejects.toMatchObject({ code: `CODE_${reason.toUpperCase()}`, message: expect.stringContaining(reason === "no_mail_after" ? "create a new handle" : "nothing was filled") });
     expect(calls.some((c) => c.cmd === "fillField")).toBe(false);
   });
 
@@ -314,7 +314,7 @@ describe("private fill", () => {
     const provider = { create: async () => { throw error; } } as unknown as LinkProvider;
     const handle = seatTools.secretCreate(browser, { site: "example", kind: "code" }, provider).handle;
     try {
-      await expect(seatTools.secretFill(browser, handle, provider)).rejects.toMatchObject({ code: "code_lookup_failed", message: expect.stringMatching(/SyntheticFailure unrelated\.ts:23:7.*do not retry/) });
+      await expect(seatTools.secretFill(browser, handle, provider)).rejects.toMatchObject({ code: "code_lookup_failed", message: expect.stringMatching(/SyntheticFailure unrelated\.ts:23:7/) });
       expect(JSON.stringify([notes, log.mock.calls])).not.toContain("synthetic-secret-must-not-escape");
       expect(log).toHaveBeenCalledWith("Turnless mail lookup bug: SyntheticFailure unrelated.ts:23:7");
     } finally { log.mockRestore(); }
@@ -395,7 +395,7 @@ describe("private fill", () => {
     const { browser } = fakeBrowser(config, (cmd) => cmd === "holdField" ? held : {});
     const provider = { create: async () => ({ providerHandle: "ph" }), consume: async () => { throw { providerErrorCode: "CODE_MESSAGE_HELD" }; }, revoke: async () => false } as LinkProvider;
     const handle = seatTools.secretCreate(browser, { site: "example", kind: "code" }, provider).handle;
-    await expect(seatTools.secretFill(browser, handle, provider)).rejects.toMatchObject({ code: "mail_copy_revoke_unconfirmed", message: expect.stringMatching(/nothing was filled.*CODE_MESSAGE_HELD.*without retrying/) });
+    await expect(seatTools.secretFill(browser, handle, provider)).rejects.toMatchObject({ code: "mail_copy_revoke_unconfirmed", message: expect.stringMatching(/nothing was filled.*CODE_MESSAGE_HELD/) });
   });
 
   it("reports the original uncertain fill when copy cleanup is unconfirmed", async () => {
@@ -403,7 +403,7 @@ describe("private fill", () => {
     const { browser } = fakeBrowser(config, (cmd) => { if (cmd === "holdField") return held; if (cmd === "fillField") throw new AgentBrowserError("browser_timeout", "synthetic fill timed out"); return {}; });
     const provider = { create: async () => ({ providerHandle: "ph" }), consume: async () => Buffer.from("123456"), revoke: async () => false } as LinkProvider;
     const handle = seatTools.secretCreate(browser, { site: "example", kind: "code" }, provider).handle;
-    await expect(seatTools.secretFill(browser, handle, provider)).rejects.toMatchObject({ code: "mail_copy_revoke_unconfirmed", message: expect.stringMatching(/may have landed.*browser_timeout.*without retrying/) });
+    await expect(seatTools.secretFill(browser, handle, provider)).rejects.toMatchObject({ code: "mail_copy_revoke_unconfirmed", message: expect.stringMatching(/may have landed.*browser_timeout/) });
   });
 
   it("starts a bounded lookup even when fewer than 60 handle seconds remain", async () => {
@@ -576,9 +576,11 @@ describe("private fill", () => {
 });
 
 describe("owner details (#39)", () => {
-  const OWNER: SiteSignInConfig = {
-    ...SITE,
-    vaultPaths: { ...SITE.vaultPaths, ownerName: "/company/owner/name", phone: "/company/owner/phone", birthDate: "/company/owner/birth-date" },
+  // Set once for the company; the site itself names no owner item.
+  const OWNER = { name: "/company/owner/name", phone: "/company/owner/phone", birthDate: "/company/owner/birth-date" };
+  const ownerBrowser = (page: (cmd: string, args: Record<string, unknown>) => unknown) => {
+    const fake = fakeBrowser(SITE, page);
+    return { ...fake, browser: { ...fake.browser, owner: () => OWNER } };
   };
   const frameHeld = { ...held, type: "text", origin: "https://frames.example.test" };
 
@@ -598,7 +600,7 @@ describe("owner details (#39)", () => {
   it("fills a name, phone and birth date into a field in an allowed frame without signing in", async () => {
     vault.stored.set("/company/owner/birth-date", "1990-07-04");
     for (const [kind, path] of [["owner-name", "/company/owner/name"], ["phone", "/company/owner/phone"], ["birth-date", "/company/owner/birth-date"]] as const) {
-      const { browser, calls, notes } = fakeBrowser(OWNER, (cmd) => (cmd === "holdField" ? frameHeld : {}));
+      const { browser, calls, notes } = ownerBrowser((cmd) => (cmd === "holdField" ? frameHeld : {}));
       const { handle } = seatTools.secretCreate(browser, { site: "example", kind, ...(kind === "birth-date" ? { dateFormat: "MM/DD/YYYY" as const } : {}) });
       expect(await seatTools.secretFill(browser, handle)).toEqual({ filled: true });
       expect(vault.reads.at(-1)).toEqual({ path, action: "read" });
@@ -611,7 +613,7 @@ describe("owner details (#39)", () => {
 
   it("fills an ISO birth date and refuses birth-year and dateFormat before reading the vault (#42)", async () => {
     vault.stored.set("/company/owner/birth-date", "2000-02-29");
-    const { browser, calls } = fakeBrowser(OWNER, (cmd) =>
+    const { browser, calls } = ownerBrowser((cmd) =>
       cmd === "holdField" ? { ...frameHeld, type: "date" } : {});
     const year = seatTools.secretCreate(browser, { site: "example", kind: "birth-year" });
     await expect(seatTools.secretFill(browser, year.handle)).rejects.toMatchObject({
@@ -627,13 +629,13 @@ describe("owner details (#39)", () => {
 
   it("picks a dropdown option only for a birthday part, and nothing else goes into a dropdown", async () => {
     vault.stored.set("/company/owner/birth-date", "1990-07-04");
-    const select = fakeBrowser(OWNER, (cmd) => (cmd === "holdField" ? { ...frameHeld, type: "select" } : {}));
+    const select = ownerBrowser((cmd) => (cmd === "holdField" ? { ...frameHeld, type: "select" } : {}));
     const month = seatTools.secretCreate(select.browser, { site: "example", kind: "birth-month" });
     expect(await seatTools.secretFill(select.browser, month.handle)).toEqual({ filled: true });
     expect(select.calls[1]?.args).toMatchObject({ value: "7", part: "month" });
     const name = seatTools.secretCreate(select.browser, { site: "example", kind: "owner-name" });
     await expect(seatTools.secretFill(select.browser, name.handle)).rejects.toMatchObject({ code: "focused_field_not_supported" });
-    const email = fakeBrowser(OWNER, (cmd) => (cmd === "holdField" ? { ...frameHeld, type: "email" } : {}));
+    const email = ownerBrowser((cmd) => (cmd === "holdField" ? { ...frameHeld, type: "email" } : {}));
     const day2 = seatTools.secretCreate(email.browser, { site: "example", kind: "birth-day" });
     await expect(seatTools.secretFill(email.browser, day2.handle)).rejects.toMatchObject({ code: "focused_field_not_supported" });
   });
@@ -641,7 +643,7 @@ describe("owner details (#39)", () => {
   it("types all three birth parts into split text, number and phone fields (#42)", async () => {
     vault.stored.set("/company/owner/birth-date", "1990-07-04");
     for (const [kind, type, value, part] of [["birth-day", "text", "4", "day"], ["birth-month", "text", "7", "month"], ["birth-year", "text", "1990", "year"], ["birth-year", "number", "1990", "year"], ["birth-month", "tel", "7", "month"]] as const) {
-      const field = fakeBrowser(OWNER, (cmd) => (cmd === "holdField" ? { ...frameHeld, type } : {}));
+      const field = ownerBrowser((cmd) => (cmd === "holdField" ? { ...frameHeld, type } : {}));
       const { handle } = seatTools.secretCreate(field.browser, { site: "example", kind });
       expect(await seatTools.secretFill(field.browser, handle)).toEqual({ filled: true });
       expect(field.calls[1]?.args).toMatchObject({ value, part });
@@ -650,7 +652,7 @@ describe("owner details (#39)", () => {
 
   it("picks a birth part from an open custom list, and nothing else goes into one", async () => {
     vault.stored.set("/company/owner/birth-date", "1990-07-04");
-    const list = fakeBrowser(OWNER, (cmd) => (cmd === "holdField" ? { ...held, type: "listbox" } : {}));
+    const list = ownerBrowser((cmd) => (cmd === "holdField" ? { ...held, type: "listbox" } : {}));
     const month = seatTools.secretCreate(list.browser, { site: "example", kind: "birth-month" });
     expect(await seatTools.secretFill(list.browser, month.handle)).toEqual({ filled: true });
     expect(list.calls[1]?.args).toMatchObject({ value: "7", part: "month" });
@@ -660,11 +662,15 @@ describe("owner details (#39)", () => {
     }
   });
 
-  it("refuses owner kinds the site names no item for, and a stray dateFormat", () => {
+  it("refuses owner kinds the company names no item for, and a stray dateFormat", () => {
     const { browser } = fakeBrowser(SITE, () => ({}));
     for (const kind of ["owner-name", "phone", "birth-date", "birth-day"] as const)
       expect(() => seatTools.secretCreate(browser, { site: "example", kind })).toThrow(expect.objectContaining({ code: "vault_field_not_configured" }));
-    const owner = fakeBrowser(OWNER, () => ({}));
+    const partial = { ...browser, owner: () => ({ phone: "/company/owner/phone" }) };
+    expect(seatTools.secretCreate(partial, { site: "example", kind: "phone" }).handle).toBeTypeOf("string");
+    expect(() => seatTools.secretCreate(partial, { site: "example", kind: "birth-date" })).toThrow(expect.objectContaining({
+      code: "vault_field_not_configured", message: expect.stringContaining("no owner birth date item") }));
+    const owner = ownerBrowser(() => ({}));
     expect(() => seatTools.secretCreate(owner.browser, { site: "example", kind: "phone", dateFormat: "MM/DD/YYYY" })).toThrow(expect.objectContaining({ code: "date_format_unused" }));
   });
 });
@@ -1894,7 +1900,7 @@ describe("saved sessions", () => {
     ).toBe(true);
   });
 
-  it("keeps filling a sign-up form when the save fails, and refuses only what can leave the page", async () => {
+  it("keeps going when the save fails, even on a step that can leave the page", async () => {
     // Instagram: a new password filled, then the month list's select refused
     // because the session export failed while the native list was open.
     const { browser, calls, notes } = fakeBrowser(SITE, (cmd) => {
@@ -1927,18 +1933,15 @@ describe("saved sessions", () => {
       "session_save_failed",
       "export_failed (browser_timeout: page step hung)",
     ]);
-    for (const leave of [
-      () => seatTools.click(browser, { site: "example", x: 1, y: 2 }),
-      () => seatTools.key(browser, { site: "example", key: "Enter" }),
-      () => seatTools.type(browser, { site: "example", text: "hello\n" }),
-    ]) {
+    // A failed save never stops an action that can leave the page either.
+    for (const [leave, cmd] of [
+      [() => seatTools.click(browser, { site: "example", x: 1, y: 2 }), "click"],
+      [() => seatTools.key(browser, { site: "example", key: "Enter" }), "key"],
+      [() => seatTools.type(browser, { site: "example", text: "hello\n" }), "type"],
+    ] as const) {
       calls.length = 0;
-      await expect(leave()).rejects.toMatchObject({
-        code: "save_before_navigation_failed",
-        detail:
-          "Session save failed (export_failed (browser_timeout: page step hung)); no action was sent.",
-      });
-      expect(calls.map((call) => call.cmd)).toEqual(["exportSession"]);
+      await leave();
+      expect(calls.map((call) => call.cmd)).toEqual(["exportSession", cmd]);
     }
   });
 

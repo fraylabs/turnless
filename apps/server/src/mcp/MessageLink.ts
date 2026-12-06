@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 /**
  * Deployment configuration beside the Board mapping. Messages now reach every seat on
  * every Board (see `crossBoardRoute`); this file keeps the names and titles two seats
- * already go by across, and it still pairs the seats whose meetings relay. Absent is fine.
+ * already go by across. Absent is fine.
  */
 export const MESSAGE_LINK_FILE = "message-link.json";
 

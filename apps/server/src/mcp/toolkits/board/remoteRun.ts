@@ -861,6 +861,7 @@ export const reviewRun = Effect.fn("Turnless.reviewRun")(function* (
                       path,
                       action: "read",
                     }),
+                    scope.agentRunThreadId,
                   );
                 } catch (cause) {
                   // npm falls back to its own config (~/.npmrc); the code explains a 401 there.

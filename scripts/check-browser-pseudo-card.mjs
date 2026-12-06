@@ -27,12 +27,12 @@ try {
       const api=await import('/apps/server/src/agentBrowser/extension/page.js');
       const x=792,y=449, target=document.querySelector('button');
       window.clicks=0;window.submits=0;target.addEventListener('click',e=>{if(e.isTrusted)window.clicks++});document.querySelector('form').addEventListener('submit',e=>{e.preventDefault();window.submits++});
-      const prepared=api.clickAt(x,y,'left',true,[],true);
+      const prepared=api.clickAt(x,y,'left',[],true);
       if(mode==='covered'){const e=document.createElement('div');e.className='cover';document.body.append(e)}
       if(mode==='moved')target.style.marginLeft='349px';
       const resolved=api.resolvePreparedClick();
       if(resolved.reason)return {prepared,resolved};
-      const again=api.clickAt(resolved.x,resolved.y,'left',true,[],true,false,true);
+      const again=api.clickAt(resolved.x,resolved.y,'left',[],true,false,true);
       if(!again.clicked)return {prepared,resolved,again};
       window.disarm=()=>api.guardPreparedInput(false);
       const armed=api.guardPreparedInput(true);

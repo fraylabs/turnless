@@ -14,7 +14,9 @@ import { AGENT_BROWSER_EXTENSION_ID } from "./extensionId.ts";
 import { listenLocalSocket, refusesUpgrade } from "./localSocket.ts";
 import { descendantsIn, lsofOwners, peerDescendsFrom, procTcpInode } from "./socketPeer.ts";
 import {
+  browserDownloadsDir,
   companyProfileDir,
+  configureBrowserMedia,
   ensureCompanyProfile,
   originPatterns,
   SEEDED_PREFERENCES,
@@ -242,13 +244,13 @@ describe("trusted challenge frame orchestration", () => {
   it.each([undefined, 99, 17])("passes only the matching tab screenshot to initial preparation (%s)", async shotTab => {
     const entry={allow:[],lastScreenshot:shotTab===undefined ? undefined : {tabId:shotTab,width:1200,height:897}},tab={id:17,url:"https://example.test/"};
     let passed:unknown;
-    const deps={readySite:async()=>({entry,tab}),siteTab:async()=>({entry,tab}),inTab:async (_id:number,_fn:unknown,args:any[])=>{passed=args[9];return {reason:"nothing_at_point"}},updateEntry:async()=>{},chrome:{debugger:{},webNavigation:{getAllFrames:async()=>[]}},clickAt:()=>{},resolvePreparedClick:()=>{},waitForPreparedLayout:()=>{},centerPreparedClick:()=>{},guardPreparedInput:()=>{},guardVerdict:()=>{},trustedMouse:()=>{},pickChallengeFrame:()=>{}};
+    const deps={readySite:async()=>({entry,tab}),siteTab:async()=>({entry,tab}),inTab:async (_id:number,_fn:unknown,args:any[])=>{passed=args[8];return {reason:"nothing_at_point"}},updateEntry:async()=>{},chrome:{debugger:{},webNavigation:{getAllFrames:async()=>[]}},clickAt:()=>{},resolvePreparedClick:()=>{},waitForPreparedLayout:()=>{},centerPreparedClick:()=>{},guardPreparedInput:()=>{},guardVerdict:()=>{},trustedMouse:()=>{},pickChallengeFrame:()=>{}};
     await expect(guardedTrustedClickWith(deps,"seat","site",10,10,"left")).rejects.toThrow("nothing_at_point");
     expect(passed).toEqual(shotTab===17 ? entry.lastScreenshot : null);
   });
   it("carries geometry details through the click refusal before dispatch", async () => {
     const detail = "size_zero dx=2 dy=5 width=0 height=20";
-    const entry = {allow:[],submitPending:false}, tab = {id:17,url:"https://example.test/"};
+    const entry = {allow:[]}, tab = {id:17,url:"https://example.test/"};
     const prepare = () => ({clicked:true,submits:false,target:"button"});
     const resolve = () => ({reason:"target_geometry_invalid",detail});
     let sent = false;
@@ -268,7 +270,7 @@ describe("trusted challenge frame orchestration", () => {
       scrollIntoView:() => {if (mode === "replaced") target.isConnected = false;}};
     vi.stubGlobal("innerWidth",100); vi.stubGlobal("innerHeight",100);
     vi.stubGlobal("document", {elementFromPoint:() => resized ? {} : target});
-    const entry = {allow:[],submitPending:false}, tab = {id:17,url:"https://example.test/"};
+    const entry = {allow:[]}, tab = {id:17,url:"https://example.test/"};
     let sent = false;
     const deps = {readySite:async () => ({entry,tab}),siteTab:async () => ({entry,tab}),
       inTab:async (_id:number,fn:(...args:any[])=>any,args:any[]=[]) => fn(...args), updateEntry:async () => {},
@@ -289,7 +291,7 @@ describe("trusted challenge frame orchestration", () => {
     let resized = false;
     vi.stubGlobal("innerWidth", 1200); vi.stubGlobal("innerHeight", 953);
     vi.stubGlobal("document", { elementFromPoint: (_x: number, y: number) => resized && y > 750 ? footer : target });
-    const entry = { allow: [], submitPending: false }, tab = { id: 17, url: "https://example.test/" };
+    const entry = { allow: [] }, tab = { id: 17, url: "https://example.test/" };
     const inTab = async (_id: number, fn: (...args: any[]) => any, args: any[] = []) => fn(...args);
     const dispatch = vi.fn(async (_api: unknown, _id: number, point: () => Promise<{x:number,y:number}>) => {
       resized = true; vi.stubGlobal("innerHeight", 880);
@@ -311,7 +313,7 @@ describe("trusted challenge frame orchestration", () => {
   });
   it.each((["left"] as const).flatMap(button => ([[false, false, false], [true, false, false], [true, true, false], [false, false, true]] as const).map(([submits, blocked, expired]) => [button, submits, blocked, expired] as const)))("translates and guards both frames, button=%s submit=%s blocked=%s expired=%s", async (button, submits, blocked, expired) => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
-    const entry = { allow: ["allowed"], submitPending: false };
+    const entry = { allow: ["allowed"] };
     const tab = { id: 17, url: "https://example.test/" };
     const clickAt = () => {};
     const resolve = () => {};
@@ -327,7 +329,7 @@ describe("trusted challenge frame orchestration", () => {
       throw new Error("unexpected operation");
     });
     const dispatch = vi.fn(async (_api: unknown, _tab: number, point: () => Promise<unknown>, _button: string) => { if (expired) clock.mockReturnValue(36_000); expect(await point()).toEqual({x:110,y:112}); });
-    const updateEntry = vi.fn(async (_seat: string, _site: string, change: (item: { allow: string[]; submitPending: boolean }) => void) => change(entry));
+    const updateEntry = vi.fn(async (_seat: string, _site: string, change: (item: { allow: string[] }) => void) => change(entry));
     const deps = {readySite: async () => ({entry,tab}), siteTab: async () => ({entry,tab}), inTab, updateEntry, chrome:{debugger:{},webNavigation:{getAllFrames:async () => []}}, clickAt, resolvePreparedClick:resolve, waitForPreparedLayout:stable, guardPreparedInput:guard, guardVerdict:(results: Array<{blocked:boolean}>) => results.some(r => r.blocked) ? "click_may_have_landed" : null, trustedMouse:dispatch, pickChallengeFrame:() => 8};
     const action = guardedTrustedClickWith(deps, "seat", "site", 110, 112, button);
     if (expired) await expect(action).rejects.toThrow("browser_timeout");
@@ -335,8 +337,7 @@ describe("trusted challenge frame orchestration", () => {
     else expect(await action).toEqual({clicked:true, submitted:submits, target:"frame button"});
     expect(dispatch.mock.calls[0]?.[3]).toBe(button);
     expect(calls).toEqual([[0,true],[8,true],[0,false],[8,false]]);
-    expect(updateEntry).toHaveBeenCalledTimes(submits ? 1 : 0);
-    expect(entry.submitPending).toBe(submits);
+    expect(updateEntry).not.toHaveBeenCalled();
     clock.mockRestore();
   });
 });
@@ -584,15 +585,13 @@ describe("page queue deadlines", () => {
 });
 
 describe("select submission guard", () => {
-  it("does not run the selection while a submit is pending, and preserves refusal codes", async () => {
+  it("runs the selection and preserves refusal codes", async () => {
     let calls = 0;
     const perform = async () => {
       calls++;
       return { selected: true };
     };
-    await expect(runSelect({ submitPending: true }, perform)).rejects.toThrow("submit_pending");
-    expect(calls).toBe(0);
-    expect(await runSelect({ submitPending: false }, perform)).toEqual({ selected: true });
+    expect(await runSelect({}, perform)).toEqual({ selected: true });
     expect(calls).toBe(1);
     await expect(runSelect({}, async () => ({ reason: "option_ambiguous" }))).rejects.toThrow(
       "option_ambiguous",
@@ -804,6 +803,22 @@ describe("company profiles", () => {
     NodeFS.writeFileSync(preferences, '{"changed":true}');
     expect(ensureCompanyProfile(profile).created).toBe(false);
     expect(NodeFS.readFileSync(preferences, "utf8")).toBe('{"changed":true}');
+  });
+
+  it("saves downloads without a prompt to a private folder in the profile", () => {
+    const profile = companyProfileDir(tempDir(), "acme");
+    configureBrowserMedia(profile, "block");
+    const downloads = browserDownloadsDir(profile);
+    expect(downloads).toBe(NodePath.join(profile, "Downloads"));
+    expect(NodeFS.statSync(downloads).mode & 0o777).toBe(0o700);
+    const preferences = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(profile, "Default", "Preferences"), "utf8"),
+    );
+    expect(preferences.download).toMatchObject({
+      default_directory: downloads,
+      prompt_for_download: false,
+    });
+    expect(AGENT_BROWSER_EXTENSION_FILES["bg.js"]).not.toMatch(/downloads\.cancel/);
   });
 
   it("writes this launch's extension copy privately with its port and token", () => {

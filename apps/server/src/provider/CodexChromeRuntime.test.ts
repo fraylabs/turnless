@@ -88,31 +88,19 @@ describe("Codex Chrome runtime", () => {
       skillPath: "/p/SKILL.md",
     });
     expect(ready).toContain("the configured agent Chrome profile");
-    // Signed-in sessions and secrets never use the extension. Every Turnless secret
-    // route stays allowed: the Turnless browser, the Boat site-sign-in desktop and the
-    // agent profile Chrome secret tools.
+    // Secrets stay out of the ChatGPT extension; Turnless's own tools take those steps.
     expect(ready).toContain(
-      "a signed-in account session, or any step with a password, sign-in link, API key, TOTP seed, recovery code or one-time code, never goes through the ChatGPT extension",
+      "Steps with a password, sign-in link, API key, TOTP seed, recovery code or one-time code use Turnless's own tools",
     );
     expect(ready).toContain("the Turnless browser (the `browser_*` tools)");
-    expect(ready).toContain(
-      "the Boat site-sign-in desktop (`computer_start` for the site, then the `computer_secret_*` tools; secrets reach Boat only through the sign-in tool's one-use handles, never as plain text, files or environment values, and Google sign-ins never run on Boat)",
-    );
-    expect(ready).toContain(
-      "the `computer_chrome_secret_*` tools in the window for that profile",
-    );
-    expect(ready).toContain("they don't forbid any of these Turnless routes");
-    expect(ready).not.toContain("goes through the Turnless browser");
-    expect(ready).not.toContain("sign-ins, dashboards, sign-ups");
+    expect(ready).toContain("the `computer_chrome_secret_*` tools in the window for that profile");
     expect(ready).toContain('await import("/p/browser-client.mjs")');
     expect(ready).toContain("read /p/SKILL.md");
     expect(ready).toContain("await agent.browsers.list()");
     expect(ready).toContain('browser.type === "extension"');
-    expect(ready).toContain(
-      "This session's browser runtime can't see the Chrome extension; ask your manager or a roster admin to restart this seat (agent.restart), then check again.",
-    );
-    expect(ready).toContain("Send a Turnless message to your manager or a roster admin");
-    expect(ready).toContain("don't reset the Node REPL or switch browsers");
+    expect(ready).toContain("restart this seat (`agent.restart`)");
+    expect(ready).not.toContain("do not retry");
+    expect(ready).not.toContain("stop and report");
     const missing = codexChromeInstructions({ available: false, reason: "plugin missing" });
     expect(missing).toBe("");
     expect(codexChromeInstructions({ available: false, reason: "not checked" })).toBe("");

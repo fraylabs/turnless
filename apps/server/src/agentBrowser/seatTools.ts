@@ -7,7 +7,7 @@ import * as NodeCrypto from "node:crypto";
 
 import type { ThreadId } from "@t3tools/contracts";
 
-import type { SiteSignInConfig } from "../mcp/toolkits/board/computerUsePurposeConfig.ts";
+import type { OwnerDetailsConfig, SiteSignInConfig } from "../mcp/toolkits/board/computerUsePurposeConfig.ts";
 import { ComputerUseHumanStepRequired, ComputerUseSecretProviderFailure } from "../mcp/toolkits/board/computerUse.ts";
 import { AgentBrowserError, type AgentBrowserManager } from "./AgentBrowserManager.ts";
 import { originPatterns, siteBrowserId } from "./profile.ts";
@@ -37,6 +37,8 @@ export interface SeatBrowser {
   readonly projectRoots?: readonly string[] | undefined;
   /** The site's current config, read for each step. */
   readonly siteConfig: (site: string) => SiteSignInConfig | undefined;
+  /** The company's owner details, used on every site; read for each step. */
+  readonly owner?: () => OwnerDetailsConfig | undefined;
 }
 
 /**
@@ -87,13 +89,13 @@ export function ownerValue(kind: SecretKind, stored: string, format: BirthDateFo
   const text = stored.trim();
   if (kind === "owner-name" || kind === "phone") {
     if (!text || text.length > 200 || [...text].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127))
-      refuse("vault_value_invalid", `The site's ${kind} item is empty or not one line. Nothing was filled.`);
+      refuse("vault_value_invalid", `The owner's ${kind} item is empty or not one line. Nothing was filled.`);
     return text;
   }
   const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
   const [year, month, day] = date ? [date[1]!, date[2]!, date[3]!] : ["", "", ""];
   if (!date || Number(month) < 1 || Number(month) > 12 || Number(day) < 1 || Number(day) > 31)
-    refuse("vault_value_invalid", "The site's birthDate item is not a YYYY-MM-DD date. Nothing was filled.");
+    refuse("vault_value_invalid", "The owner's birth date item is not a YYYY-MM-DD date. Nothing was filled.");
   if (kind === "birth-month") return String(Number(month));
   if (kind === "birth-day") return String(Number(day));
   if (kind === "birth-year") return year;
@@ -431,7 +433,7 @@ async function checkSiteGrant(browser: SeatBrowser, site: string, config: SiteSi
     if (error instanceof SeatVaultError && error.code === "vault_host_grant" && USE_DENIALS.has(error.reason ?? ""))
       throw new AgentBrowserError(
         "site_grant_denied",
-        `ActAs doesn't grant this seat the account for site "${site}" (403 ${error.reason}). No tab was opened. Stop and ask the ActAs custody owner for the grant.`,
+        `ActAs doesn't grant this seat the account for site "${site}" (403 ${error.reason}). No tab was opened. Ask the ActAs custody owner for the grant.`,
       );
     throw new AgentBrowserError(
       "site_grant_unchecked",
@@ -454,7 +456,7 @@ export async function openSite(browser: SeatBrowser, site: string, url?: string)
     if (grantDenied(error))
       throw new AgentBrowserError(
         "site_grant_denied",
-        `ActAs doesn't grant this seat the account for site "${site}": ${failureCode(error, "denied")}. No tab was opened. Stop and ask the ActAs custody owner for the grant.`,
+        `ActAs doesn't grant this seat the account for site "${site}": ${failureCode(error, "denied")}. No tab was opened. Ask the ActAs custody owner for the grant.`,
       );
     restoreFailed = failureCode(error, "restore_failed");
     browser.manager.note(browserIdForSite(browser, site), browser.seat, site, "session_restore_failed", restoreFailed);
@@ -582,17 +584,6 @@ export async function closeSite(browser: SeatBrowser, site: string) {
   };
 }
 
-/**
- * Whether an action can take the tab off its page: goto, a click, Enter, or
- * typed text with a line break. A failed save before one of these refuses it,
- * so a navigation never loses the signed-in session.
- */
-const canLeavePage = (cmd: string, args: Record<string, unknown>) =>
-  cmd === "goto" ||
-  cmd === "click" ||
-  (cmd === "key" && /enter|return/i.test(String(args.key))) ||
-  (cmd === "type" && /[\r\n]/.test(String(args.text)));
-
 const call = async <A>(
   browser: SeatBrowser,
   cmd: string,
@@ -603,14 +594,8 @@ const call = async <A>(
   if (visit?.signedIn && ["click", "key", "goto", "select", "type", "upload", "drag"].includes(cmd)) {
     if (visit.timer) clearTimeout(visit.timer);
     visit.timer = undefined;
-    const saved = await trySave(browser, args.site);
-    // Only an action that can leave the page waits on the save; a form step on
-    // the same page goes ahead, and the save is tried again after it.
-    if (saved !== undefined && saved !== true && canLeavePage(cmd, args)) throw new AgentBrowserError(
-      "save_before_navigation_failed",
-      "The session could not be saved before the action; no action was sent.",
-      `Session save failed (${saved.failed}); no action was sent.`,
-    );
+    // A failed save is noted (trySave) and the action goes ahead; the sign-in is in the vault anyway.
+    await trySave(browser, args.site);
   }
   if (visit?.timer) scheduleSave(visit);
   const payload = { seat: browser.seat, allow: siteAllow(configured(browser, args.site), args.site), ...args };
@@ -687,12 +672,12 @@ interface SecretLease {
 }
 const leases = new Map<string, SecretLease>();
 
-/** The one vault read a kind maps to in the site's config. */
-export function secretRead(config: SiteSignInConfig, kind: SecretKind): SeatVaultRead | undefined {
+/** The one vault read a kind maps to: the company's owner details for owner kinds, else the site's config. */
+export function secretRead(config: SiteSignInConfig, kind: SecretKind, owner?: OwnerDetailsConfig): SeatVaultRead | undefined {
   if (isCardKind(kind)) return undefined;
   const paths = config.vaultPaths;
   if (ownerKinds.has(kind)) {
-    const path = kind === "owner-name" ? paths.ownerName : kind === "phone" ? paths.phone : paths.birthDate;
+    const path = kind === "owner-name" ? owner?.name : kind === "phone" ? owner?.phone : owner?.birthDate;
     return path ? { path, action: "read" } : undefined;
   }
   if (kind === "email")
@@ -726,13 +711,15 @@ export function secretCreate(browser: SeatBrowser, input: { site: string; kind: 
         : undefined
       : input.kind === "code" && !config.vaultPaths.code && config.verification?.kind === "code"
         ? { mailAfter: new Date().toISOString() }
-        : secretRead(config, input.kind)) ??
+        : secretRead(config, input.kind, browser.owner?.())) ??
     refuse(
       "vault_field_not_configured",
-      `Site "${input.site}" has no vault path for ${input.kind}.`,
+      ownerKinds.has(input.kind)
+        ? `The company has no owner ${input.kind === "owner-name" ? "name" : input.kind === "phone" ? "phone" : "birth date"} item set (computer-use.json "owner").`
+        : `Site "${input.site}" has no vault path for ${input.kind}.`,
     );
   if ("mailAfter" in read && !provider)
-    return refuse("code_unavailable", "The configured mail code lookup is unavailable; no email should be requested. Stop and report it.");
+    return refuse("code_unavailable", "The configured mail code lookup is unavailable; no email was requested.");
   const now = Date.now();
   for (const [handle, lease] of leases) if (lease.expiresAt <= now) leases.delete(handle);
   const handle = NodeCrypto.randomBytes(32).toString("base64url");
@@ -807,7 +794,7 @@ export async function secretFill(browser: SeatBrowser, handle: string, provider?
     let value: string;
     if ("mailAfter" in lease.read) {
       if (config.verification?.kind !== "code" || !provider)
-        return refuse("code_unavailable", "The configured mail code lookup is unavailable; nothing was filled. Stop and report it.");
+        return refuse("code_unavailable", "The configured mail code lookup is unavailable; nothing was filled.");
       signal?.throwIfAborted();
       const remaining = Math.floor((lease.expiresAt - Date.now()) / 1000);
       if (remaining <= 0) return refuse("handle_unusable", "The handle expired before the mail lookup. If the sign-up permits another request, create a new handle and request the email once.");
@@ -876,7 +863,7 @@ export async function secretFill(browser: SeatBrowser, handle: string, provider?
       cleanupUnconfirmed = true;
       browser.manager.note(browserIdForSite(browser, lease.site), browser.seat, lease.site, "mail_copy_revoke_unconfirmed");
       if (failed) signal?.throwIfAborted();
-      if (failed) return refuse("mail_copy_revoke_unconfirmed", `The mail copy revoke was not confirmed; ${fillAttempted ? "the fill did not complete or may have landed" : "nothing was filled"}${failureCode ? ` (${failureCode})` : ""}. Stop and report it without retrying.`);
+      if (failed) return refuse("mail_copy_revoke_unconfirmed", `The mail copy revoke was not confirmed; ${fillAttempted ? "the fill did not complete or may have landed" : "nothing was filled"}${failureCode ? ` (${failureCode})` : ""}.`);
     }
   }
   browser.manager.note(browserIdForSite(browser, lease.site), browser.seat, lease.site, "fill_done", lease.kind);
@@ -1026,18 +1013,18 @@ function codeRefusal(browser: SeatBrowser, site: string, cause: unknown): never 
   if (code === "CODE_LENGTH_NOT_ACCEPTED" && typeof codeLength === "number" && Number.isInteger(codeLength) && codeLength >= 4 && codeLength <= 12)
     return refuse(code, `The mail code lookup found a code of ${codeLength} digits that this site's entry does not accept (${code}, length ${codeLength}); nothing was filled. Ask a company admin to set the site's verification.codeLength to ${codeLength}.`);
   if (typeof code === "string" && /^CODE_(NO_MAIL_AFTER|SENDER_UNVERIFIED|SENDER_MISMATCH|SUBJECT_MISMATCH|NO_TEXT_PART|NO_PATTERN_MATCH|MESSAGE_HELD|LENGTH_NOT_ACCEPTED|BEFORE_REQUEST|FROM_FUTURE)$/.test(code))
-    return refuse(code, `The mail code lookup did not find a usable code (${code}); nothing was filled. ${code === "CODE_NO_MAIL_AFTER" ? "If the sign-up permits another request, create a new handle and request the email once." : "Stop and report the refusal to the account owner."}`);
+    return refuse(code, `The mail code lookup did not find a usable code (${code}); nothing was filled.${code === "CODE_NO_MAIL_AFTER" ? " If the sign-up permits another request, create a new handle and request the email." : ""}`);
   if (cause instanceof ComputerUseHumanStepRequired) {
     const known = ["The configured site sign-in entry, account or exact HTTPS origin is unavailable.",
       "The configured site verification request has no fresh sign-in action or sufficient remaining lifetime.",
-      "This site has no matching verified code or link configuration; stop and ask the account owner."];
+      "This site has no matching verified code or link configuration."];
     const reason = known.includes(cause.message) ? cause.message : "The mail code configuration needs the account owner.";
-    return refuse("code_lookup_failed", `${reason} Nothing was filled. Stop and report it.`);
+    return refuse("code_lookup_failed", `${reason} Nothing was filled.`);
   }
   if (cause instanceof ComputerUseSecretProviderFailure) {
     const category = /^[a-z_]{1,40}$/.test(cause.category) ? cause.category : "unknown";
     const safeCode = typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code) ? `, ${code}` : "";
-    return refuse("code_lookup_failed", `The mail code lookup failed (${category}${safeCode}); nothing was filled. Stop and report it.`);
+    return refuse("code_lookup_failed", `The mail code lookup failed (${category}${safeCode}); nothing was filled.`);
   }
   if (!(cause instanceof Error && (cause.name === "AbortError" || cause.name === "TimeoutError"))) {
     const rawName = cause instanceof Error ? cause.constructor.name : "OtherError";
@@ -1049,9 +1036,9 @@ function codeRefusal(browser: SeatBrowser, site: string, cause: unknown): never 
     const detail = `${name} ${frame ? `${frame[1]}:${frame[2]}:${frame[3]}` : "no frame"}`;
     browser.manager.note(browserIdForSite(browser, site), browser.seat, site, "mail_lookup_bug", detail);
     console.error(`Turnless mail lookup bug: ${detail}`);
-    return refuse("code_lookup_failed", `Turnless bug in mail lookup: ${detail}; nothing was filled. Stop and report it; do not retry.`);
+    return refuse("code_lookup_failed", `Turnless bug in mail lookup: ${detail}; nothing was filled.`);
   }
-  return refuse("code_lookup_failed", "The mail code lookup failed; nothing was filled. Stop and report it.");
+  return refuse("code_lookup_failed", "The mail code lookup failed; nothing was filled.");
 }
 
 /** A provider failure as a fixed category and code, never mail or link text. */
@@ -1226,9 +1213,9 @@ export async function keyCapture(browser: SeatBrowser, site: string) {
       if (typeof value !== "string" || value.length > 4096 || !validEnrollmentTotp(value)) return refuse("page_key_not_found", "No usable enrollment secret was found.");
       armings.delete(browser.seat);
       try { await mergeSeatTotp(browser.seat, armed.path, value); }
-      catch { return refuse("enrollment_write_uncertain", "The save may have completed; stop and check the login before any retry."); }
+      catch { return refuse("enrollment_write_uncertain", "The save may have completed."); }
       try { await readSeatVault(browser.seat, {path:armed.path, action:"totp:code"}); }
-      catch { return refuse("totp_check_failed", "The seed was saved, but its authenticator check failed; stop and report it."); }
+      catch { return refuse("totp_check_failed", "The seed was saved, but its authenticator check failed."); }
     } else {
       if (!Array.isArray(value) || value.length < 1 || value.length > 64 || !value.every(code => typeof code === "string" && code.length >= 6 && code.length <= 128 && /^[A-Za-z0-9][A-Za-z0-9-]*(?: [A-Za-z0-9-]+)?$/.test(code)) || new Set(value).size !== value.length)
         return refuse("page_key_not_found", "No usable recovery-code list was found.");
@@ -1236,7 +1223,7 @@ export async function keyCapture(browser: SeatBrowser, site: string) {
       try { await mergeSeatBackupCodes(browser.seat, armed.path, value); }
       catch (error) {
         if (error instanceof SeatVaultError && error.code === "vault_backup_count_mismatch") throw error;
-        return refuse("enrollment_write_uncertain", "The save may have completed; stop and check the login before any retry.");
+        return refuse("enrollment_write_uncertain", "The save may have completed.");
       }
     }
     browser.manager.note(browserIdForSite(browser, site), browser.seat, site, "key_saved", armed.path);

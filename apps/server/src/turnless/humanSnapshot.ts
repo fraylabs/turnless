@@ -53,7 +53,6 @@ export interface BoardFacts {
     readonly agentRuns?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   }>;
   readonly tasks: ReadonlyArray<BoardTask>;
-  readonly meetingOutcomes?: ReadonlyArray<TurnlessHumanOutcome>;
   /** Most recently updated task summary, for the project's What's happening view. */
   readonly latestSummary: {
     readonly taskId: string;
@@ -405,14 +404,6 @@ export function readBoardFacts(
   }
   const titles = new Map(threads.map((thread) => [thread.id as string, thread.title]));
   const hasTasks = tableExists(store, "turnless_tasks");
-  const meetingOutcomes: TurnlessHumanOutcome[] = tableExists(store,"turnless_meetings") && tableExists(store,"turnless_meeting_decisions")
-    ? (store.db.prepare(`SELECT room.id,room.title,room.closed_at,member.display_name,
-        (SELECT count(*) FROM turnless_meeting_decisions d WHERE d.meeting_id=room.id) AS decision_count
-        FROM turnless_meetings room JOIN turnless_meeting_members member
-          ON member.meeting_id=room.id AND member.actor=room.closed_by
-        WHERE room.project_id=? AND room.state='closed'`).all(projectId) as Array<{id:string;title:string;closed_at:string;display_name:string;decision_count:number}>)
-        .map(room=>({projectId,taskId:room.id,title:`Meeting closed: ${room.title}`,result:room.decision_count ? `${room.decision_count} decision${room.decision_count === 1 ? "" : "s"}` : "No decisions",owner:room.display_name,completedAt:room.closed_at,state:"done" as const}))
-    : [];
   const looks = readLooks(store, { includeOff: true });
   // Team members are the Board's characters (and the agents it hired); a chat is
   // never one. A Board that never got an agent roster has no team members.
@@ -442,7 +433,7 @@ export function readBoardFacts(
     };
   });
   if (!hasTasks)
-    return { members, tasks: [], meetingOutcomes, latestSummary: null, queueOrder: new Map(), incidents: [] };
+    return { members, tasks: [], latestSummary: null, queueOrder: new Map(), incidents: [] };
   if (!tableExists(store, "turnless_task_events"))
     throw new BoardFactsUnavailable("This project's task records are incomplete.");
 
@@ -506,7 +497,6 @@ export function readBoardFacts(
   return {
     members,
     tasks,
-    meetingOutcomes,
     latestSummary: latest?.task.summary
       ? { taskId: latest.id, text: latest.task.summary, updatedAt: latest.updatedAt }
       : null,
@@ -978,7 +968,6 @@ export function buildHumanSnapshot(input: {
       completedAt: task.updatedAt,
       state: "done",
     }));
-  outcomes.push(...read.flatMap(project=>project.facts?.meetingOutcomes ?? []));
 
   const body = {
     projects: input.projects.map((project) => ({

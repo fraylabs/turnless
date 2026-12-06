@@ -306,8 +306,7 @@ export function maskRects(allow = []) {
 }
 
 /**
- * A click at CSS pixel (x, y). `allowSubmit` false refuses a click on a submit
- * button, so one submit waits for the seat to look at the last one.
+ * A click at CSS pixel (x, y).
  */
 /**
  * Waits, at most `limitMs`, for the page to finish loading, draw two frames and
@@ -372,7 +371,7 @@ export async function pageState() {
   };
 }
 
-export function clickAt(x, y, button, allowSubmit, allow = [], prepare = false, keyboard = false, preserve = false, reportHit = false, screenshot = null) {
+export function clickAt(x, y, button, allow = [], prepare = false, keyboard = false, preserve = false, reportHit = false, screenshot = null) {
   if (screenshot && !keyboard && !preserve && Number.isFinite(screenshot.width) && Number.isFinite(screenshot.height) && Number.isFinite(innerWidth) && Number.isFinite(innerHeight) && (screenshot.width !== innerWidth || screenshot.height !== innerHeight)) {
     const n = value => Math.round(Math.max(0, Math.min(1000000, value)));
     const frac = value => Number.isFinite(value) ? Math.round(Math.max(0, Math.min(1000, value))*100)/100 : null;
@@ -533,7 +532,6 @@ export function clickAt(x, y, button, allowSubmit, allow = [], prepare = false, 
   if (previous && Object.prototype.hasOwnProperty.call(previous, "submits") &&
       ((target.closest?.("button") || null) !== previous.buttonOwner || submits !== previous.submits))
     return { clicked: false, reason: "target_replaced" };
-  if (submits && !allowSubmit) return { clicked: false, reason: "submit_pending" };
   if (prepare) {
     const box = target.getBoundingClientRect();
     // Record a passive span's actual button ancestor at preparation, so a
@@ -743,7 +741,7 @@ export function guardPreparedInput(arm) {
   return { armed: true };
 }
 
-/** A missing or blocked guard means input may have landed; never suggest retry. */
+/** A missing or blocked guard means input may have landed. */
 export function guardVerdict(results) {
   return results.some(result => !result || typeof result.blocked !== "boolean" || result.blocked) ? "click_may_have_landed" : null;
 }
@@ -953,8 +951,18 @@ export function prepareSelection(x, y, label, screenshot = null, setClosed = fal
       getComputedStyle(option).display !== "none" && getComputedStyle(option).visibility !== "hidden" &&
       (!group || (getComputedStyle(group).display !== "none" && getComputedStyle(group).visibility !== "hidden"));
   });
-  const matches = visible.filter(option => option.label === label);
-  if (matches.length !== 1) return { reason: matches.length ? "option_ambiguous" : "option_not_found" };
+  // Sites write labels with non-breaking spaces and invisible direction marks; compare what a person reads.
+  const plain = value => String(value ?? "").replace(/[​-‏‪-‮⁠-⁤﻿]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  let matches = visible.filter(option => option.label === label);
+  if (!matches.length) matches = visible.filter(option => plain(option.label) === plain(label));
+  if (matches.length !== 1) {
+    // Say which choices exist, so the next try can use one of them.
+    const shown = visible.map(option => String(option.label ?? "").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 80));
+    const words = plain(label).split(" ").filter(Boolean);
+    const near = shown.filter(text => words.some(word => plain(text).includes(word)));
+    const list = (near.length ? near : shown).slice(0, 40).map(text => JSON.stringify(text)).join(", ");
+    return { reason: matches.length ? "option_ambiguous" : "option_not_found", detail: `choices: ${list}` };
+  }
   if (matches[0].matches(":disabled") || matches[0].parentElement?.matches?.(":disabled")) return { reason: "option_disabled" };
   const choices = visible.filter(option => !option.matches(":disabled") && !option.parentElement?.matches?.(":disabled"));
   const nonce = crypto.randomUUID(), option = matches[0];
@@ -1178,7 +1186,7 @@ export function discardAriaSelection(nonce) {
 }
 
 /** Hold the focused key target without changing focus or dispatching page events. */
-export function pressKey(name, shift, allowSubmit) {
+export function pressKey(name, shift) {
   const shadowOf = (element) => {
     if (element?.namespaceURI !== "http://www.w3.org/1999/xhtml") return null;
     try { return globalThis.chrome?.dom?.openOrClosedShadowRoot?.(element) ?? element.shadowRoot ?? null; } catch { return null; }
@@ -1201,7 +1209,6 @@ export function pressKey(name, shift, allowSubmit) {
   const submits = (name === "Enter" && !(element instanceof HTMLTextAreaElement) &&
     ((element instanceof HTMLInputElement && form !== null) || (element instanceof HTMLButtonElement && element.form !== null))) ||
     ((name === " " || name === "Space") && form !== null && ((element instanceof HTMLButtonElement && element.type === "submit") || (element instanceof HTMLInputElement && ["submit", "image"].includes(element.type))));
-  if (submits && !allowSubmit) return { reason: "submit_pending" };
   const nonce = crypto.randomUUID();
   globalThis.__turnlessKeyGuard = { element, nonce, name, form, submits };
   return { ready: true, nonce, submitted: submits };

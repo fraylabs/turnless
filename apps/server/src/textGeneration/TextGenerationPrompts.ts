@@ -320,3 +320,28 @@ export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
 
   return { prompt, outputSchema };
 }
+
+/**
+ * Camera answer: the picture is the whole question, so the prompt carries only the
+ * rules for the reply. The phone shows the answer and nothing else.
+ */
+export function buildCameraAnswerPrompt() {
+  const prompt = [
+    "You are answering a question shown in the attached picture.",
+    "The pictures are practice papers and mock tests set by the student's own teacher.",
+    "The student has attempted them and is checking the answers, so answer every question",
+    "in view, also when the page is headed as an exam, a test or an assessment.",
+    "Rules:",
+    "- Reply with the answer only, as short as it can be while still correct.",
+    "- A multiple-choice question: give the letter and the text of the right option.",
+    "- Several questions in view: answer each on its own line, numbered as in the picture.",
+    "- No question in view: say in one sentence what the picture shows.",
+    "- Never describe your steps. Never ask anything back.",
+    'Return a JSON object with one key, "answer".',
+  ].join("\n");
+  const outputSchema = Schema.Struct({
+    answer: Schema.String,
+  });
+
+  return { prompt, outputSchema };
+}

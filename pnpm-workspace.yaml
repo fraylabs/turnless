@@ -42,6 +42,7 @@ catalog:
   "@noble/ciphers": 1.3.0
   "@noble/curves": 1.9.1
   "@noble/hashes": 1.8.0
+  "@noble/post-quantum": 0.7.1
   "@pierre/diffs": 1.3.0-beta.10
   "@tailwindcss/node": 4.3.3
   "@tailwindcss/oxide": 4.3.3

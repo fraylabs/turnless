@@ -78,12 +78,6 @@
     "reason": "product domain"
   },
   {
-    "path": "apps/web/src/components/settings/TurnlessRemoteAccessRow.tsx",
-    "pattern": "turnless-sh",
-    "count": 1,
-    "reason": "product domain"
-  },
-  {
     "path": "apps/web/src/terminal-links.ts",
     "pattern": "users-path",
     "count": 1,

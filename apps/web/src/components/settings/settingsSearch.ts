@@ -1,6 +1,7 @@
+import { INTERNAL_TOOLS_INCLUDED } from "@t3tools/contracts";
 import { tc } from "../../turnless/copy";
 import { isElectron } from "~/env";
-import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
+import { isMacPlatform, normalizeSearchText } from "~/lib/utils";
 
 export type SettingsPath =
   | "/settings/projects"
@@ -26,14 +27,10 @@ export interface SettingsSearchItem {
   // an anchor that isn't there.
   readonly desktopOnly?: boolean;
   readonly macOnly?: boolean;
-  // Its row only renders on Windows desktop, so other desktop platforms must
-  // not expose a result that points to a missing anchor.
-  readonly windowsOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly primaryOnly?: boolean;
   readonly providerSettingsOnly?: boolean;
   readonly localBackendManagementOnly?: boolean;
-  readonly wslAvailableOnly?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
 }
 
@@ -42,7 +39,6 @@ export interface SettingsSearchAvailability {
   readonly hasPrimaryEnvironment: boolean;
   readonly hasProviderSettingsEnvironment: boolean;
   readonly canManageLocalBackend: boolean;
-  readonly isWslSettingsRowVisible: boolean;
   readonly hasThreadAutoSettlement: boolean;
 }
 
@@ -63,6 +59,22 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/connections": "Devices & remote access",
   "/settings/archived": "Archive",
 };
+
+/**
+ * Pages for the company's own machinery: account pools and presets, and devices, phone pairing
+ * and ActAs. The public app (built without internal tools) has none of them.
+ */
+const INTERNAL_SETTINGS_PATHS: ReadonlySet<SettingsPath> = new Set([
+  "/settings/ai-accounts",
+  "/settings/connections",
+]);
+
+/** Where a person signs in to Claude or Codex: our pools page, or Providers in the public app. */
+export const ACCOUNTS_SETTINGS_PATH: "/settings/ai-accounts" | "/settings/providers" =
+  INTERNAL_TOOLS_INCLUDED ? "/settings/ai-accounts" : "/settings/providers";
+
+export const settingsPathOffered = (to: SettingsPath, internalTools = INTERNAL_TOOLS_INCLUDED) =>
+  internalTools || !INTERNAL_SETTINGS_PATHS.has(to);
 
 /**
  * Searchable settings and stable destinations, in result order. Rows with a
@@ -233,7 +245,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "provider-update-checks",
     title: "Provider update checks",
     to: "/settings/general",
-    searchTerms: ["installed cli versions newer available codex claude cursor grok opencode"],
+    searchTerms: ["installed cli versions newer available codex claude"],
   },
   {
     id: "continue-threads-after-server-update",
@@ -325,7 +337,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Providers",
     to: "/settings/providers",
     searchTerms: [
-      "agents cli codex claude cursor grok opencode antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory endpoint arguments environment variables display name accent color custom favorite hidden auto compact",
+      "agents cli codex claude openrouter deepseek sign in sign out install subscription instances authentication api key models configuration binary path config directory endpoint arguments environment variables display name accent color custom favorite hidden auto compact",
     ],
   },
   {
@@ -465,18 +477,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     localBackendManagementOnly: true,
   },
   {
-    id: "wsl-backend",
-    title: "WSL backend",
-    to: "/settings/connections",
-    searchTerms: [
-      "windows subsystem linux distro second server projects stop windows backend restart",
-    ],
-    desktopOnly: true,
-    windowsOnly: true,
-    localBackendManagementOnly: true,
-    wslAvailableOnly: true,
-  },
-  {
     id: "t3-connect",
     title: "T3 Connect",
     to: "/settings/connections",
@@ -550,7 +550,6 @@ export function filterAvailableSettingsSearchItems(
       (!item.primaryOnly || availability.hasPrimaryEnvironment) &&
       (!item.providerSettingsOnly || availability.hasProviderSettingsEnvironment) &&
       (!item.localBackendManagementOnly || availability.canManageLocalBackend) &&
-      (!item.wslAvailableOnly || availability.isWslSettingsRowVisible) &&
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement),
   );
 }
@@ -568,7 +567,6 @@ export function searchSettings(
     .flatMap((item, index) => {
       if (!isElectron && item.desktopOnly === true) return [];
       if (item.macOnly && !isMacPlatform(platform)) return [];
-      if (item.windowsOnly && !isWindowsPlatform(platform)) return [];
 
       const title = normalizeSearchText(item.title);
       const fields = [

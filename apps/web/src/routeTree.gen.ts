@@ -39,12 +39,10 @@ import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-reques
 import { Route as ChatPacksRouteImport } from './routes/_chat.packs'
 import { Route as ChatOutcomesRouteImport } from './routes/_chat.outcomes'
 import { Route as ChatMemoryRouteImport } from './routes/_chat.memory'
-import { Route as ChatMeetingsRouteImport } from './routes/_chat.meetings'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
 import { Route as ChatInboxRouteImport } from './routes/_chat.inbox'
 import { Route as ChatCompanyRouteImport } from './routes/_chat.company'
 import { Route as ChatBrowserRouteImport } from './routes/_chat.browser'
-import { Route as ChatMeetingsIdRouteImport } from './routes/_chat.meetings_.$id'
 import { Route as ChatIssuesNumberRouteImport } from './routes/_chat.issues_.$number'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatCharacterThreadIdRouteImport } from './routes/_chat.character.$threadId'
@@ -201,11 +199,6 @@ const ChatMemoryRoute = ChatMemoryRouteImport.update({
   path: '/memory',
   getParentRoute: () => ChatRoute,
 } as any)
-const ChatMeetingsRoute = ChatMeetingsRouteImport.update({
-  id: '/meetings',
-  path: '/meetings',
-  getParentRoute: () => ChatRoute,
-} as any)
 const ChatIssuesRoute = ChatIssuesRouteImport.update({
   id: '/issues',
   path: '/issues',
@@ -224,11 +217,6 @@ const ChatCompanyRoute = ChatCompanyRouteImport.update({
 const ChatBrowserRoute = ChatBrowserRouteImport.update({
   id: '/browser',
   path: '/browser',
-  getParentRoute: () => ChatRoute,
-} as any)
-const ChatMeetingsIdRoute = ChatMeetingsIdRouteImport.update({
-  id: '/meetings_/$id',
-  path: '/meetings/$id',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatIssuesNumberRoute = ChatIssuesNumberRouteImport.update({
@@ -269,7 +257,6 @@ export interface FileRoutesByFullPath {
   '/company': typeof ChatCompanyRoute
   '/inbox': typeof ChatInboxRoute
   '/issues': typeof ChatIssuesRoute
-  '/meetings': typeof ChatMeetingsRoute
   '/memory': typeof ChatMemoryRoute
   '/outcomes': typeof ChatOutcomesRoute
   '/packs': typeof ChatPacksRoute
@@ -297,7 +284,6 @@ export interface FileRoutesByFullPath {
   '/character/$threadId': typeof ChatCharacterThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/issues/$number': typeof ChatIssuesNumberRoute
-  '/meetings/$id': typeof ChatMeetingsIdRoute
   '/browser/$seat/$site': typeof ChatBrowserSeatSiteRoute
 }
 export interface FileRoutesByTo {
@@ -310,7 +296,6 @@ export interface FileRoutesByTo {
   '/company': typeof ChatCompanyRoute
   '/inbox': typeof ChatInboxRoute
   '/issues': typeof ChatIssuesRoute
-  '/meetings': typeof ChatMeetingsRoute
   '/memory': typeof ChatMemoryRoute
   '/outcomes': typeof ChatOutcomesRoute
   '/packs': typeof ChatPacksRoute
@@ -339,7 +324,6 @@ export interface FileRoutesByTo {
   '/character/$threadId': typeof ChatCharacterThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/issues/$number': typeof ChatIssuesNumberRoute
-  '/meetings/$id': typeof ChatMeetingsIdRoute
   '/browser/$seat/$site': typeof ChatBrowserSeatSiteRoute
 }
 export interface FileRoutesById {
@@ -354,7 +338,6 @@ export interface FileRoutesById {
   '/_chat/company': typeof ChatCompanyRoute
   '/_chat/inbox': typeof ChatInboxRoute
   '/_chat/issues': typeof ChatIssuesRoute
-  '/_chat/meetings': typeof ChatMeetingsRoute
   '/_chat/memory': typeof ChatMemoryRoute
   '/_chat/outcomes': typeof ChatOutcomesRoute
   '/_chat/packs': typeof ChatPacksRoute
@@ -383,7 +366,6 @@ export interface FileRoutesById {
   '/_chat/character/$threadId': typeof ChatCharacterThreadIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/_chat/issues_/$number': typeof ChatIssuesNumberRoute
-  '/_chat/meetings_/$id': typeof ChatMeetingsIdRoute
   '/_chat/browser_/$seat/$site': typeof ChatBrowserSeatSiteRoute
 }
 export interface FileRouteTypes {
@@ -399,7 +381,6 @@ export interface FileRouteTypes {
     | '/company'
     | '/inbox'
     | '/issues'
-    | '/meetings'
     | '/memory'
     | '/outcomes'
     | '/packs'
@@ -427,7 +408,6 @@ export interface FileRouteTypes {
     | '/character/$threadId'
     | '/draft/$draftId'
     | '/issues/$number'
-    | '/meetings/$id'
     | '/browser/$seat/$site'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -440,7 +420,6 @@ export interface FileRouteTypes {
     | '/company'
     | '/inbox'
     | '/issues'
-    | '/meetings'
     | '/memory'
     | '/outcomes'
     | '/packs'
@@ -469,7 +448,6 @@ export interface FileRouteTypes {
     | '/character/$threadId'
     | '/draft/$draftId'
     | '/issues/$number'
-    | '/meetings/$id'
     | '/browser/$seat/$site'
   id:
     | '__root__'
@@ -483,7 +461,6 @@ export interface FileRouteTypes {
     | '/_chat/company'
     | '/_chat/inbox'
     | '/_chat/issues'
-    | '/_chat/meetings'
     | '/_chat/memory'
     | '/_chat/outcomes'
     | '/_chat/packs'
@@ -512,7 +489,6 @@ export interface FileRouteTypes {
     | '/_chat/character/$threadId'
     | '/_chat/draft/$draftId'
     | '/_chat/issues_/$number'
-    | '/_chat/meetings_/$id'
     | '/_chat/browser_/$seat/$site'
   fileRoutesById: FileRoutesById
 }
@@ -739,13 +715,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatMemoryRouteImport
       parentRoute: typeof ChatRoute
     }
-    '/_chat/meetings': {
-      id: '/_chat/meetings'
-      path: '/meetings'
-      fullPath: '/meetings'
-      preLoaderRoute: typeof ChatMeetingsRouteImport
-      parentRoute: typeof ChatRoute
-    }
     '/_chat/issues': {
       id: '/_chat/issues'
       path: '/issues'
@@ -772,13 +741,6 @@ declare module '@tanstack/react-router' {
       path: '/browser'
       fullPath: '/browser'
       preLoaderRoute: typeof ChatBrowserRouteImport
-      parentRoute: typeof ChatRoute
-    }
-    '/_chat/meetings_/$id': {
-      id: '/_chat/meetings_/$id'
-      path: '/meetings/$id'
-      fullPath: '/meetings/$id'
-      preLoaderRoute: typeof ChatMeetingsIdRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/issues_/$number': {
@@ -824,7 +786,6 @@ interface ChatRouteChildren {
   ChatCompanyRoute: typeof ChatCompanyRoute
   ChatInboxRoute: typeof ChatInboxRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
-  ChatMeetingsRoute: typeof ChatMeetingsRoute
   ChatMemoryRoute: typeof ChatMemoryRoute
   ChatOutcomesRoute: typeof ChatOutcomesRoute
   ChatPacksRoute: typeof ChatPacksRoute
@@ -837,7 +798,6 @@ interface ChatRouteChildren {
   ChatCharacterThreadIdRoute: typeof ChatCharacterThreadIdRoute
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
   ChatIssuesNumberRoute: typeof ChatIssuesNumberRoute
-  ChatMeetingsIdRoute: typeof ChatMeetingsIdRoute
   ChatBrowserSeatSiteRoute: typeof ChatBrowserSeatSiteRoute
 }
 
@@ -846,7 +806,6 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatCompanyRoute: ChatCompanyRoute,
   ChatInboxRoute: ChatInboxRoute,
   ChatIssuesRoute: ChatIssuesRoute,
-  ChatMeetingsRoute: ChatMeetingsRoute,
   ChatMemoryRoute: ChatMemoryRoute,
   ChatOutcomesRoute: ChatOutcomesRoute,
   ChatPacksRoute: ChatPacksRoute,
@@ -859,7 +818,6 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatCharacterThreadIdRoute: ChatCharacterThreadIdRoute,
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
   ChatIssuesNumberRoute: ChatIssuesNumberRoute,
-  ChatMeetingsIdRoute: ChatMeetingsIdRoute,
   ChatBrowserSeatSiteRoute: ChatBrowserSeatSiteRoute,
 }
 

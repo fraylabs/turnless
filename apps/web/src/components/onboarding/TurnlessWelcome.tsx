@@ -4,6 +4,7 @@ import { CompanyPackSetup } from "./CompanyPackSetup";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  INTERNAL_TOOLS_INCLUDED,
   RuntimeMode,
   TURNLESS_FIRST_CHARACTER_RUNTIME_MODE,
   type EnvironmentId,
@@ -46,19 +47,11 @@ function leaveWelcome(): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, reduced ? 0 : 180));
 }
 
-const setupSteps = [
-  { title: "Name your company", label: "Company" },
-  { title: "Choose a working folder", label: "Folder" },
-  { title: "Your first character", label: "Character" },
-  { title: "Choose character access", label: "Access" },
-] as const;
-const accessStep = setupSteps.length - 1;
-
-/** This Mac's first company. Remote/import setup remains available in the original wizard. */
+/** This Mac's first company, on one screen: account, company and folder, first character. */
 export function TurnlessWelcome({ startFromPack = false }: { startFromPack?: boolean }) {
   const environment = usePrimaryEnvironment();
-  const [step, setStep] = useState(0);
-  const [mode, setMode] = useState<"blank" | "pack" | null>(startFromPack ? "pack" : null);
+  // Packs other than the Starter are ours; the public build has no pack screen.
+  const [pack, setPack] = useState(startFromPack && INTERNAL_TOOLS_INCLUDED);
   return (
     <Dialog open disablePointerDismissal onOpenChange={(_, event) => event.cancel()}>
       <DialogPopup
@@ -69,32 +62,19 @@ export function TurnlessWelcome({ startFromPack = false }: { startFromPack?: boo
       >
         <DialogHeader>
           <ProductWordmark />
-          <DialogTitle>
-            {mode === "pack"
-              ? "Start from a pack"
-              : mode === null
-                ? "Make a company your own"
-                : setupSteps[step]?.title}
-          </DialogTitle>
+          <DialogTitle>{pack ? "Start from a pack" : "Set up your company"}</DialogTitle>
         </DialogHeader>
         {environment ? (
-          mode === "pack" ? (
+          pack ? (
             <CompanyPackSetup
               environmentId={environment.environmentId}
-              onBack={() => setMode(null)}
+              onBack={() => setPack(false)}
             />
-          ) : mode === null ? (
-            <div className="grid gap-5 px-6 pb-6">
-              <p className="text-sm text-muted-foreground">
-                Create a company and character, or start with a pack of characters and skills.
-              </p>
-              <Button onClick={() => setMode("blank")}>Start blank</Button>
-              <Button variant="outline" onClick={() => setMode("pack")}>
-                Start from a pack
-              </Button>
-            </div>
           ) : (
-            <FirstTeam environmentId={environment.environmentId} step={step} setStep={setStep} />
+            <FirstTeam
+              environmentId={environment.environmentId}
+              {...(INTERNAL_TOOLS_INCLUDED ? { onPack: () => setPack(true) } : {})}
+            />
           )
         ) : (
           <div className="grid gap-4 px-6 pb-6">
@@ -117,18 +97,15 @@ type CompanyDraft = {
   purpose: string;
   selected: string;
   model: string;
-  step: number;
   runtimeMode?: RuntimeMode;
   submitted?: TurnlessFirstTeamInput;
 };
 function FirstTeam({
   environmentId,
-  step,
-  setStep,
+  onPack,
 }: {
   environmentId: EnvironmentId;
-  step: number;
-  setStep: (step: number) => void;
+  onPack?: () => void;
 }) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const refresh = useAtomCommand(serverEnvironment.refreshProviders, { reportFailure: false });
@@ -142,9 +119,6 @@ function FirstTeam({
       if (saved) {
         const parsed = JSON.parse(saved) as CompanyDraft;
         if (
-          Number.isInteger(parsed.step) &&
-          parsed.step >= 0 &&
-          parsed.step <= accessStep &&
           /^[a-zA-Z0-9-]{1,80}$/.test(parsed.operationId) &&
           [
             parsed.companyName,
@@ -156,11 +130,7 @@ function FirstTeam({
             parsed.model,
           ].every((v) => typeof v === "string")
         )
-          return {
-            ...parsed,
-            companyFolder: parsed.companyFolder ?? "",
-            step: parsed.submitted ? accessStep : parsed.step,
-          };
+          return { ...parsed, companyFolder: parsed.companyFolder ?? "" };
       }
     } catch {
       /* Keep the saved receipt; never resubmit it under another operation. */
@@ -174,7 +144,6 @@ function FirstTeam({
       purpose: "Help me turn ideas into finished work.",
       selected: "",
       model: "",
-      step: 0,
     };
   });
   const [savedBroken] = useState(() => {
@@ -183,9 +152,6 @@ function FirstTeam({
       if (!saved) return false;
       const parsed = JSON.parse(saved) as CompanyDraft;
       return (
-        !Number.isInteger(parsed.step) ||
-        parsed.step < 0 ||
-        parsed.step > accessStep ||
         !/^[a-zA-Z0-9-]{1,80}$/.test(parsed.operationId) ||
         ![
           parsed.companyName,
@@ -209,16 +175,13 @@ function FirstTeam({
   const pending = useRef(false);
   const locked = creating || draft.submitted !== undefined;
   useEffect(() => {
-    setStep(draft.step);
-  }, [environmentId]);
-  useEffect(() => {
     if (savedBroken) return;
     try {
-      localStorage.setItem(receiptKey, JSON.stringify({ ...draft, step }));
+      localStorage.setItem(receiptKey, JSON.stringify(draft));
     } catch {
       setError("Your setup can't be saved. Free up storage, then try again.");
     }
-  }, [draft, step, receiptKey, savedBroken]);
+  }, [draft, receiptKey, savedBroken]);
   const update = (values: Partial<CompanyDraft>) =>
     setDraft((current) => ({ ...current, ...values }));
   const companyFolder =
@@ -255,7 +218,7 @@ function FirstTeam({
     const submitted = draft.submitted ?? {
       operationId: draft.operationId,
       companyName: draft.companyName.trim(),
-      title: draft.title.trim(),
+      title: draft.title.trim() || "Work",
       companyFolder,
       agentName: draft.agentName.trim(),
       purpose: draft.purpose.trim(),
@@ -263,7 +226,7 @@ function FirstTeam({
       // Without an account the team is still created; its lead follows once one is ready.
       ...(chosen && model ? { instanceId: chosen.instanceId, model: model.slug } : {}),
     };
-    const savedDraft = { ...draft, step: accessStep, submitted };
+    const savedDraft = { ...draft, submitted };
     setDraft(savedDraft);
     try {
       localStorage.setItem(receiptKey, JSON.stringify(savedDraft));
@@ -297,106 +260,114 @@ function FirstTeam({
       setCreating(false);
     }
   }
-  const valid =
-    step === 0
-      ? draft.companyName.trim()
-      : step === 1
-        ? draft.title.trim()
-        : draft.agentName.trim() && draft.purpose.trim();
+  const valid = draft.companyName.trim() && draft.agentName.trim() && draft.purpose.trim();
   return (
     <div className="grid gap-6 px-6 pb-6">
-      <ol
-        aria-label="Setup progress"
-        className="flex items-center gap-2 text-xs text-muted-foreground"
-      >
-        {setupSteps.map(({ label }, index) => (
-          <li
-            key={label}
-            aria-current={step === index ? "step" : undefined}
-            className={step === index ? "font-medium text-foreground" : ""}
-          >
-            {index ? (
-              <span aria-hidden className="mr-2 opacity-50">
-                /
-              </span>
-            ) : null}
-            {label}
-          </li>
-        ))}
-      </ol>
-      {step === 0 ? (
-        <section className="grid gap-5" aria-label="Name your company">
-          <p className="text-sm text-muted-foreground">
-            Choose a name and a folder for your company.
-          </p>
-          <label className="grid gap-2 text-sm font-medium">
-            Company name
-            <Input
-              autoFocus
-              placeholder="e.g. Acme"
-              value={draft.companyName}
-              maxLength={100}
-              disabled={locked}
-              onChange={(e) => update({ companyName: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && valid) setStep(1);
-              }}
-            />
-          </label>
-          <p className="text-xs text-muted-foreground">
-            You can have more than one company. Each keeps its own work and memory.
-          </p>
-          <label className="grid gap-2 text-sm font-medium">
-            Company folder
-            <div className="flex gap-2">
-              <Input
-                aria-label="Company folder"
-                value={companyFolder}
+      <section className="grid gap-3" aria-label="Your accounts">
+        <h3 className="text-sm font-medium">Sign in to Claude or Codex</h3>
+        {ready.length ? (
+          <div className="grid grid-cols-2 gap-3">
+            <label className="grid gap-1.5 text-sm">
+              Account
+              <select
+                aria-label="Character account"
+                className="rounded-md border bg-background px-3 py-2"
+                value={chosen?.instanceId ?? ""}
                 disabled={locked}
-                onChange={(event) => update({ companyFolder: event.target.value })}
-              />
-              <Button variant="outline" disabled={locked} onClick={() => void chooseFolder()}>
-                Browse…
+                onChange={(e) => update({ selected: e.target.value, model: "" })}
+              >
+                {ready.map((p) => (
+                  <option key={p.instanceId} value={p.instanceId}>
+                    {p.displayName || (p.driver === "claudeAgent" ? "Claude" : "Codex")}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1.5 text-sm">
+              Model
+              <select
+                aria-label="Character model"
+                className="rounded-md border bg-background px-3 py-2"
+                value={model?.slug ?? ""}
+                disabled={locked}
+                onChange={(e) => update({ model: e.target.value })}
+              >
+                {chosen?.models.map((m) => (
+                  <option key={m.slug} value={m.slug}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : (
+          <>
+            <DeliveryHealth />
+            <div className="flex gap-2" role="group" aria-label="Choose an account">
+              <Button
+                variant="outline"
+                aria-pressed={setupDriver === "claudeAgent"}
+                onClick={() => setSetupDriver("claudeAgent")}
+              >
+                Claude
+              </Button>
+              <Button
+                variant="outline"
+                aria-pressed={setupDriver === "codex"}
+                onClick={() => setSetupDriver("codex")}
+              >
+                Codex
               </Button>
             </div>
-          </label>
-          <p className="text-xs text-muted-foreground">
-            Turnless creates this folder automatically.
-          </p>
-        </section>
-      ) : step === 1 ? (
-        <section className="grid gap-5" aria-label="Choose a working folder">
-          <p className="text-sm text-muted-foreground">
-            Your character starts work in this folder inside the company folder.
-          </p>
-          <label className="grid gap-2 text-sm font-medium">
-            Working folder name
-            <Input
-              autoFocus
-              placeholder="e.g. Work"
-              value={draft.title}
-              maxLength={100}
-              disabled={locked}
-              onChange={(e) => update({ title: e.target.value })}
+            <AccountSetup
+              key={setupDriver}
+              environmentId={environmentId}
+              driver={setupDriver}
+              provider={byDriver.get(setupDriver)}
+              onChanged={refreshAccounts}
             />
-          </label>
-          <p className="rounded-md border px-3 py-2 text-sm">
-            <span className="block text-xs font-medium text-muted-foreground">
-              Default working folder
-            </span>
-            <span className="break-all">{teamFolder}</span>
-          </p>
-        </section>
-      ) : step === 2 ? (
-        <section className="grid gap-4" aria-label="Your first character">
-          <p className="text-sm text-muted-foreground">
-            Your character will introduce themselves, write a short welcome plan and ask what you'd
-            like done first.
-          </p>
+            <p className="text-xs text-muted-foreground">
+              You can create the company now. Your character starts once you sign in.
+            </p>
+          </>
+        )}
+      </section>
+      <section className="grid gap-3 border-t pt-4" aria-label="Your company">
+        <label className="grid gap-1.5 text-sm font-medium">
+          Company name
+          <Input
+            autoFocus
+            placeholder="e.g. Acme"
+            value={draft.companyName}
+            maxLength={100}
+            disabled={locked}
+            onChange={(e) => update({ companyName: e.target.value })}
+          />
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Folder
+          <div className="flex gap-2">
+            <Input
+              aria-label="Company folder"
+              value={companyFolder}
+              disabled={locked}
+              onChange={(event) => update({ companyFolder: event.target.value })}
+            />
+            <Button variant="outline" disabled={locked} onClick={() => void chooseFolder()}>
+              Browse…
+            </Button>
+          </div>
+        </label>
+        <p className="text-xs text-muted-foreground">
+          Turnless creates the folder. Your character works in{" "}
+          <span className="break-all">{teamFolder}</span>.
+        </p>
+      </section>
+      <section className="grid gap-3 border-t pt-4" aria-label="Your first character">
+        <div className="grid grid-cols-[1fr_2fr] gap-3">
           <label className="grid gap-1.5 text-sm font-medium">
             Character name
             <Input
-              autoFocus
               value={draft.agentName}
               maxLength={100}
               disabled={locked}
@@ -404,7 +375,7 @@ function FirstTeam({
             />
           </label>
           <label className="grid gap-1.5 text-sm font-medium">
-            What is this character for?
+            What is it for?
             <Input
               value={draft.purpose}
               maxLength={1000}
@@ -412,104 +383,27 @@ function FirstTeam({
               onChange={(e) => update({ purpose: e.target.value })}
             />
           </label>
-          {!ready.length ? (
-            <div className="grid gap-3 border-t pt-4" aria-label="Your accounts">
-              <DeliveryHealth />
-              <div className="flex gap-2" role="group" aria-label="Choose an account">
-                <Button
-                  variant="outline"
-                  aria-pressed={setupDriver === "codex"}
-                  onClick={() => setSetupDriver("codex")}
-                >
-                  Codex
-                </Button>
-                <Button
-                  variant="outline"
-                  aria-pressed={setupDriver === "claudeAgent"}
-                  onClick={() => setSetupDriver("claudeAgent")}
-                >
-                  Claude
-                </Button>
-              </div>
-              <AccountSetup
-                key={setupDriver}
-                environmentId={environmentId}
-                driver={setupDriver}
-                provider={byDriver.get(setupDriver)}
-                onChanged={refreshAccounts}
-              />
-            </div>
-          ) : null}
-          {ready.length ? (
-            <div className="grid grid-cols-2 gap-3">
-              <label className="grid gap-1.5 text-sm">
-                Account
-                <select
-                  aria-label="Character account"
-                  className="rounded-md border bg-background px-3 py-2"
-                  value={chosen?.instanceId ?? ""}
-                  disabled={locked}
-                  onChange={(e) => update({ selected: e.target.value, model: "" })}
-                >
-                  {ready.map((p) => (
-                    <option key={p.instanceId} value={p.instanceId}>
-                      {p.displayName || (p.driver === "claudeAgent" ? "Claude" : "Codex")}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-1.5 text-sm">
-                Model
-                <select
-                  aria-label="Character model"
-                  className="rounded-md border bg-background px-3 py-2"
-                  value={model?.slug ?? ""}
-                  disabled={locked}
-                  onChange={(e) => update({ model: e.target.value })}
-                >
-                  {chosen?.models.map((m) => (
-                    <option key={m.slug} value={m.slug}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              Your company can be created now. Your character starts once you sign in to Claude or
-              Codex.
-            </p>
-          )}
-        </section>
-      ) : (
-        <fieldset className="grid gap-3" disabled={locked}>
-          <legend className="mb-2 text-sm font-medium">What can your character do?</legend>
-          {RuntimeMode.literals.map((value) => (
-            <label
-              key={value}
-              className="flex items-start gap-3 rounded-md border px-3 py-2 text-sm"
-            >
-              <input
-                className="mt-1 accent-primary"
-                type="radio"
-                name="character-access"
-                value={value}
-                checked={runtimeMode === value}
-                onChange={() => update({ runtimeMode: value })}
-              />
-              <span>
+        </div>
+        <label className="grid gap-1.5 text-sm font-medium">
+          What can it do without asking?
+          <select
+            aria-label="Character access"
+            className="rounded-md border bg-background px-3 py-2 font-normal"
+            value={runtimeMode}
+            disabled={locked}
+            onChange={(e) => update({ runtimeMode: e.target.value as RuntimeMode })}
+          >
+            {RuntimeMode.literals.map((value) => (
+              <option key={value} value={value}>
                 {runtimeModeLabels[value]}
-                {value === "full-access" && runtimeMode === value ? (
-                  <span className="block text-muted-foreground">
-                    Run commands and edit files without asking.
-                  </span>
-                ) : null}
-              </span>
-            </label>
-          ))}
-        </fieldset>
-      )}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="text-xs text-muted-foreground">
+          It introduces itself, writes a short plan and asks what you'd like done first.
+        </p>
+      </section>
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -517,16 +411,9 @@ function FirstTeam({
       ) : null}
       <div className="flex items-center justify-between gap-3 border-t pt-4">
         <span>
-          {step > 0 ? (
-            <Button
-              variant="ghost"
-              disabled={locked}
-              onClick={() => {
-                setError(null);
-                setStep(step - 1);
-              }}
-            >
-              Back
+          {onPack ? (
+            <Button variant="ghost" disabled={locked} onClick={onPack}>
+              Start from a pack
             </Button>
           ) : null}
         </span>
@@ -534,8 +421,7 @@ function FirstTeam({
           disabled={creating || savedBroken || !valid}
           onClick={() => {
             setError(null);
-            if (step < accessStep) setStep(step + 1);
-            else void startTeam();
+            void startTeam();
           }}
         >
           {creating ? (
@@ -543,8 +429,6 @@ function FirstTeam({
               <Spinner />
               Creating…
             </>
-          ) : step < accessStep ? (
-            "Continue"
           ) : draft.submitted ? (
             "Try again"
           ) : chosen && model ? (

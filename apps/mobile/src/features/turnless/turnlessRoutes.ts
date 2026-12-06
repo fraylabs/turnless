@@ -26,11 +26,6 @@ export const TURNLESS_SCREEN_PATHS = {
   Rules: { tab: "Company", path: "rules/:environmentId" },
   Search: { tab: "Company", path: "search/:environmentId" },
   Skills: { tab: "Company", path: "skills/:environmentId" },
-  Meetings: { tab: "Company", path: "meetings/:environmentId" },
-  MeetingChat: {
-    tab: "Company",
-    path: "meeting/:environmentId/:projectId/:meetingId/:title",
-  },
   Board: { tab: "Company", path: "board/:environmentId" },
   ExtensionScreen: { tab: "Company", path: "extension/:environmentId/:extension/:screen" },
   ChatTab: { tab: "Chat", path: "" },

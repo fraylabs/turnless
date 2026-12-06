@@ -139,7 +139,6 @@ const makeClaudeConfig = (overrides: Partial<ClaudeSettings>): ClaudeSettings =>
   expectedAccountEmail: "",
   customModels: [],
   launchArgs: "",
-  autoCompactWindow: "",
   ...overrides,
 });
 

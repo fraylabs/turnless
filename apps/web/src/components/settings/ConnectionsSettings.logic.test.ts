@@ -1,103 +1,11 @@
-import type { AdvertisedEndpoint, DesktopWslState } from "@t3tools/contracts";
-import { describe, expect, it, vi } from "vite-plus/test";
+import type { AdvertisedEndpoint } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
 import {
-  applyWslEnableSelection,
+  connectionsPairingView,
   isQrShareableEndpoint,
-  isWslSettingsRowVisible,
   pairYourPhoneQrUrl,
   selectQrEndpointOption,
 } from "./ConnectionsSettings.logic";
-
-const baseWslState: DesktopWslState = {
-  enabled: false,
-  distro: null,
-  available: true,
-  wslOnly: true,
-  distros: [],
-  preflightError: null,
-};
-
-describe("isWslSettingsRowVisible", () => {
-  it("shows the retry row when the WSL state failed to load", () => {
-    expect(isWslSettingsRowVisible({ state: null, error: "load failed" })).toBe(true);
-  });
-
-  it("hides an unavailable and unused WSL snapshot", () => {
-    expect(
-      isWslSettingsRowVisible({
-        state: { ...baseWslState, available: false, wslOnly: false },
-        error: null,
-      }),
-    ).toBe(false);
-  });
-
-  it("shows an available WSL snapshot", () => {
-    expect(isWslSettingsRowVisible({ state: baseWslState, error: null })).toBe(true);
-  });
-});
-
-describe("applyWslEnableSelection", () => {
-  it("clears WSL-only and updates the distro before enabling both backends", async () => {
-    const calls: Array<string> = [];
-    let persistedWslOnly = true;
-    let persistedDistro: string | null = "Ubuntu";
-    const setWslDistro = vi.fn(async (distro: string | null) => {
-      calls.push(`setWslDistro:${distro ?? "default"}`);
-      persistedDistro = distro;
-      return { ...baseWslState, distro, wslOnly: persistedWslOnly };
-    });
-    const setWslBackendEnabled = vi.fn(async (enabled: boolean) => {
-      calls.push(`setWslBackendEnabled:${enabled}`);
-      return {
-        ...baseWslState,
-        enabled,
-        distro: persistedDistro,
-        wslOnly: persistedWslOnly,
-      };
-    });
-    const setWslOnly = vi.fn(async (enabled: boolean) => {
-      calls.push(`setWslOnly:${enabled}`);
-      persistedWslOnly = enabled;
-      return { ...baseWslState, distro: persistedDistro, wslOnly: enabled };
-    });
-
-    const state = await applyWslEnableSelection({
-      bridge: { setWslDistro, setWslBackendEnabled, setWslOnly },
-      mode: "both",
-      nextDistro: "Debian",
-      persistedDistro: "Ubuntu",
-    });
-
-    expect(calls).toEqual(["setWslOnly:false", "setWslDistro:Debian", "setWslBackendEnabled:true"]);
-    expect(state).toMatchObject({ enabled: true, distro: "Debian", wslOnly: false });
-  });
-
-  it("stages WSL-only before enabling without rewriting an unchanged distro", async () => {
-    const calls: Array<string> = [];
-    let persistedWslOnly = false;
-    const setWslDistro = vi.fn(async () => baseWslState);
-    const setWslOnly = vi.fn(async (enabled: boolean) => {
-      calls.push(`setWslOnly:${enabled}`);
-      persistedWslOnly = enabled;
-      return { ...baseWslState, wslOnly: enabled };
-    });
-    const setWslBackendEnabled = vi.fn(async (enabled: boolean) => {
-      calls.push(`setWslBackendEnabled:${enabled}`);
-      return { ...baseWslState, enabled, wslOnly: persistedWslOnly };
-    });
-
-    const state = await applyWslEnableSelection({
-      bridge: { setWslDistro, setWslBackendEnabled, setWslOnly },
-      mode: "wsl-only",
-      nextDistro: null,
-      persistedDistro: null,
-    });
-
-    expect(calls).toEqual(["setWslOnly:true", "setWslBackendEnabled:true"]);
-    expect(setWslDistro).not.toHaveBeenCalled();
-    expect(state).toMatchObject({ enabled: true, wslOnly: true });
-  });
-});
 
 function makeEndpoint(overrides: Partial<AdvertisedEndpoint>): AdvertisedEndpoint {
   return {
@@ -195,5 +103,37 @@ describe("pairYourPhoneQrUrl", () => {
   it("shows no QR for a loopback-only address, so a phone never scans itself", () => {
     expect(pairYourPhoneQrUrl({ url: "http://127.0.0.1:3773/pair#token=t", qrShareable: false })).toBeNull();
     expect(pairYourPhoneQrUrl({ url: null, qrShareable: true })).toBeNull();
+  });
+});
+
+describe("connectionsPairingView", () => {
+  it("offers no pairing link, code or address in Turnless: the phone comes from the account", () => {
+    for (const networkAccessible of [false, true]) {
+      const view = connectionsPairingView({ turnlessBuild: true, networkAccessible });
+      expect(view.pairYourPhone).toBe(false);
+      expect(view.createLink).toBe(false);
+      expect(view.pairingLinks).toBe(false);
+      expect(view.remoteLink).toBe(false);
+      expect(view.networkAccess).not.toBe("full");
+    }
+  });
+
+  it("shows the network switch in Turnless only while it is on, so it can be turned off", () => {
+    expect(
+      connectionsPairingView({ turnlessBuild: true, networkAccessible: true }).networkAccess,
+    ).toBe("turn-off");
+    expect(
+      connectionsPairingView({ turnlessBuild: true, networkAccessible: false }).networkAccess,
+    ).toBe("hidden");
+  });
+
+  it("leaves the base app as it was", () => {
+    expect(connectionsPairingView({ turnlessBuild: false, networkAccessible: false })).toEqual({
+      pairYourPhone: true,
+      createLink: true,
+      pairingLinks: true,
+      remoteLink: true,
+      networkAccess: "full",
+    });
   });
 });

@@ -1,4 +1,5 @@
 import { chromeRunHoldRefusal, chromeRunHoldRequired } from "@t3tools/shared/browserAccessHolds";
+import { workflowRunSeatToolsRefusal } from "../../agentRunSeats.ts";
 import { chromePrivateInputReasonCodes, ComputerChromePrivateInputError } from "./computerUseChromeSecret.ts";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -52,7 +53,7 @@ const safeGuards = new Set([
   "No approved private-input route is active for this job.",
   "A prior private-input step is still pending or uncertain; stop this machine.",
   "The visual field mask is outside the desktop bounds.",
-  "Private input failed or became uncertain; stop this machine without retrying.",
+  "Private input failed or became uncertain.",
   "siteId is accepted only with site-sign-in purpose.",
   "No active computer session. Call computer.start first.",
   "Computer use is unavailable because this Turnless seat has no data root.",
@@ -70,16 +71,16 @@ const safeGuards = new Set([
   "Visually confirm the verification-sent prompt before opening a private link.",
   "Private input is pending or uncertain; stop this machine before opening a link.",
   "The verification-link handle is expired, used, or outside its seat, job, machine, or origin scope.",
-  "The private verification-link action failed or became uncertain; stop this machine without retrying.",
-  "The private verification-link action failed (private screenshot window unavailable); stop this machine without retrying.",
-  "The private verification-link action failed (private Chrome profile unavailable); stop this machine without retrying.",
-  "The private verification-link action failed (managed Chrome window unavailable); stop this machine without retrying.",
-  "The private verification-link action failed (link consume or type failed); stop this machine without retrying.",
-  "The private verification-link action failed (link lookup failed); stop this machine without retrying.",
-  "The private verification-link action failed (link payload invalid); stop this machine without retrying.",
-  "The private verification-link action failed (link typing failed); stop this machine without retrying.",
-  "The private verification-link action failed (link opened but revoke unconfirmed); stop this machine without retrying.",
-  "The private verification-link action failed (link_open_uncertain); stop this machine without retrying.",
+  "The private verification-link action failed or became uncertain.",
+  "The private verification-link action failed (private screenshot window unavailable).",
+  "The private verification-link action failed (private Chrome profile unavailable).",
+  "The private verification-link action failed (managed Chrome window unavailable).",
+  "The private verification-link action failed (link consume or type failed).",
+  "The private verification-link action failed (link lookup failed).",
+  "The private verification-link action failed (link payload invalid).",
+  "The private verification-link action failed (link typing failed).",
+  "The private verification-link action failed (link opened but revoke unconfirmed).",
+  "The private verification-link action failed (link_open_uncertain).",
   "Take a fresh screenshot and verify the address bar and focused field immediately before private input.",
   "Private input requires visual confirmation of the allowed HTTPS dashboard origin and focused field.",
   "The visually confirmed origin is outside this job's HTTPS allowlist.",
@@ -122,7 +123,7 @@ const safeGuards = new Set([
   "Choose the visible Copy-key control from the fresh masked screenshot.",
   "Take a fresh masked screenshot and verify the Copy-key control before capture.",
   "The configured private Chrome profile is unavailable.",
-  "API-key capture or vault write failed; the value was not returned. Stop this machine without retrying.",
+  "API-key capture or vault write failed; the value was not returned.",
   computerStartRefusedBeforeCreate,
   computerStartLimitsUnreadable,
   "A computer start never recorded its machine ID and its private-input record is inconsistent; do not replay the start until it is reconciled.",
@@ -134,24 +135,24 @@ const noMachineIdUntil =
 
 // API-key capture failures name only a host step (window_check, clipboard_*, vault_write).
 const apiKeyCaptureStepFailure =
-  /^API-key capture failed at [a-z0-9_]{1,48}; the value was not returned\. Stop this machine without retrying\.$/;
+  /^API-key capture failed at [a-z0-9_]{1,48}; the value was not returned\.$/;
 
 // Private-input failures built only from host step names, provider categories, error class names,
 // the fixed safe error codes from safeProviderErrorCode and the counts-only inbox summary.
 // Pre-typing refusals name only a host step (window checks, field_focus_click).
 const privateInputStepRefusal = /^Private input refused at [a-z_]{1,48}; no value was requested or typed\.$/;
 
-const verificationLinkFailure = /^The private verification-link action failed \((?:private screenshot window unavailable|private Chrome profile unavailable|managed Chrome window unavailable|link consume or type failed|link lookup failed|link payload invalid|link typing failed|link opened but revoke unconfirmed|link_open_uncertain)\)(?:, (?:Error|TypeError|SyntaxError|AbortError|TimeoutError|ComputerUseSecretProviderFailure|OtherError))?(?:, (?:LINK_[A-Z_]{1,32}|HTTP_[45]\d\d|E[A-Z_]{2,24}|UND_ERR_[A-Z_]{1,24}|auth|host_grant|request_shape|not_found|field_missing|upstream_rejected|upstream_unavailable))?; stop this machine without retrying\.$/;
+const verificationLinkFailure = /^The private verification-link action failed \((?:private screenshot window unavailable|private Chrome profile unavailable|managed Chrome window unavailable|link consume or type failed|link lookup failed|link payload invalid|link typing failed|link opened but revoke unconfirmed|link_open_uncertain)\)(?:, (?:Error|TypeError|SyntaxError|AbortError|TimeoutError|ComputerUseSecretProviderFailure|OtherError))?(?:, (?:LINK_[A-Z_]{1,32}|HTTP_[45]\d\d|E[A-Z_]{2,24}|UND_ERR_[A-Z_]{1,24}|auth|host_grant|request_shape|not_found|field_missing|upstream_rejected|upstream_unavailable))?\.$/;
 
 const privateInputStepFailure =
-  /^Private input failed at [a-z_]{1,48}(?: \([a-z_]{1,48}\))?(?:, (?:Error|TypeError|SyntaxError|AbortError|TimeoutError|ComputerUseSecretProviderFailure|OtherError))?(?:, (?:auth|host_grant|request_shape|not_found|field_missing|upstream_rejected|upstream_unavailable|E[A-Z_]{2,24}|UND_ERR_[A-Z_]{1,24}|HTTP_[45]\d\d|LINK_[A-Z_]{1,32}|CODE_(?:NO_MAIL_AFTER|SENDER_UNVERIFIED|SENDER_MISMATCH|SUBJECT_MISMATCH|NO_TEXT_PART|NO_PATTERN_MATCH|MESSAGE_HELD|LENGTH_NOT_ACCEPTED|BEFORE_REQUEST|FROM_FUTURE)))?(?: \(the mailed code has (?:[4-9]|1[0-2]) digits; set the site's verification\.codeLength\))?(?:; this seat has no ActAs vault grant for this site's login path, ask the ActAs custody owner to add it|; no login item at this site's vault path, ask the ActAs custody owner to create it|; the login item has no (?:email|username|password))?(?:; inbox scanned=\d{1,2}, fresh=\d{1,2}, sender=(?:match|no-match), subject=(?:match|no-match), freshness=(?:match|no-match)|; inbox query diagnostics unavailable)?; stop this machine without retrying\.$/;
+  /^Private input failed at [a-z_]{1,48}(?: \([a-z_]{1,48}\))?(?:, (?:Error|TypeError|SyntaxError|AbortError|TimeoutError|ComputerUseSecretProviderFailure|OtherError))?(?:, (?:auth|host_grant|request_shape|not_found|field_missing|upstream_rejected|upstream_unavailable|E[A-Z_]{2,24}|UND_ERR_[A-Z_]{1,24}|HTTP_[45]\d\d|LINK_[A-Z_]{1,32}|CODE_(?:NO_MAIL_AFTER|SENDER_UNVERIFIED|SENDER_MISMATCH|SUBJECT_MISMATCH|NO_TEXT_PART|NO_PATTERN_MATCH|MESSAGE_HELD|LENGTH_NOT_ACCEPTED|BEFORE_REQUEST|FROM_FUTURE)))?(?: \(the mailed code has (?:[4-9]|1[0-2]) digits; set the site's verification\.codeLength\))?(?:; this seat has no ActAs vault grant for this site's login path, ask the ActAs custody owner to add it|; no login item at this site's vault path, ask the ActAs custody owner to create it|; the login item has no (?:email|username|password))?(?:; inbox scanned=\d{1,2}, fresh=\d{1,2}, sender=(?:match|no-match), subject=(?:match|no-match), freshness=(?:match|no-match)|; inbox query diagnostics unavailable)?\.$/;
 
 // Handle-creation failures name only the provider category, error class, safe error code and,
 // for an ungranted connection, the configured connection ID.
 const privateHandleCreateFailure =
-  /^Private handle creation failed \(provider_handle_create, [a-z_]{1,48}, (?:Error|TypeError|SyntaxError|AbortError|TimeoutError|ComputerUseSecretProviderFailure|OtherError)(?:, (?:auth|host_grant|request_shape|not_found|field_missing|upstream_rejected|upstream_unavailable|E[A-Z_]{2,24}|UND_ERR_[A-Z_]{1,24}|HTTP_[45]\d\d|LINK_[A-Z_]{1,32}))?; inbox query not started\)\. Stop this machine without retrying\.$/;
+  /^Private handle creation failed \(provider_handle_create, [a-z_]{1,48}, (?:Error|TypeError|SyntaxError|AbortError|TimeoutError|ComputerUseSecretProviderFailure|OtherError)(?:, (?:auth|host_grant|request_shape|not_found|field_missing|upstream_rejected|upstream_unavailable|E[A-Z_]{2,24}|UND_ERR_[A-Z_]{1,24}|HTTP_[45]\d\d|LINK_[A-Z_]{1,32}))?; inbox query not started\)\.$/;
 const privateHandleConnectionNotGranted =
-  /^Private handle creation failed \(provider_handle_create, connection_not_granted\): this seat has no ActAs grant for the (?:connection [a-z0-9][a-z0-9-]{0,79}|connection this step needs); ask the ActAs custody owner to approve it\. Stop this machine without retrying\.$/;
+  /^Private handle creation failed \(provider_handle_create, connection_not_granted\): this seat has no ActAs grant for the (?:connection [a-z0-9][a-z0-9-]{0,79}|connection this step needs); ask the ActAs custody owner to approve it\.$/;
 // computer_start's refusal for a site, Apple or Stripe configured with runsOn "mac".
 const macOnlyRefusal =
   /^(?:Site [a-z0-9][a-z0-9_-]{0,63}|Apple|Stripe) can only be signed in to using the configured agent Chrome profile on the Mac \(runsOn "mac"\), not on a throwaway desktop\.(?: Use a tab already open in the agent profile window and the computer_chrome_secret tools for it; computer_chrome_window_open is turned off\.)?$/;
@@ -173,7 +174,7 @@ export function computerUseCauseFailure(cause: Cause.Cause<unknown>): unknown {
 }
 
 export function computerUseSafeGuardDetail(detail: string | undefined): string | undefined {
-  return detail && (safeGuards.has(detail) || verificationLinkFailure.test(detail) || privateInputStepFailure.test(detail) || privateInputStepRefusal.test(detail) || apiKeyCaptureStepFailure.test(detail) ||
+  return detail && (safeGuards.has(detail) || detail === workflowRunSeatToolsRefusal || verificationLinkFailure.test(detail) || privateInputStepFailure.test(detail) || privateInputStepRefusal.test(detail) || apiKeyCaptureStepFailure.test(detail) ||
     privateHandleCreateFailure.test(detail) || privateHandleConnectionNotGranted.test(detail) || macOnlyRefusal.test(detail) || noMachineIdUntil.test(detail) ||
     agentBrowserOnlyRefusal.test(detail) || macOnlyNavigationRefusal.test(detail))
     ? detail : undefined;
@@ -182,6 +183,7 @@ export function computerUseSafeGuardDetail(detail: string | undefined): string |
 const chromePrivateInputRefusalReasons = new Set([
   "auth", "host_grant", "request_shape", "upstream_rejected", "upstream_unavailable",
 ]);
+
 
 /** Expose only the short, allowlisted host refusal category; drop all other exception text. */
 export function computerChromePrivateInputFailureDetail(message: string | undefined): string | undefined {
@@ -194,15 +196,15 @@ export function computerChromePrivateInputFailureDetail(message: string | undefi
       (!refused[2] || chromePrivateInputReasonCodes.has(refused[2])))
     return `Private Chrome input was refused by the host (reason: ${refused[1]}${refused[2] ? `; detail: ${refused[2]}` : ""}).${
       refused[2] === "chrome_window_not_on_current_space"
-        ? " Turnless found no Chrome window on any of the Mac's Spaces, full screen included. Stop and report it."
+        ? " Turnless found no Chrome window on any of the Mac's Spaces, full screen included."
         : refused[2] === "chrome_profile_window_unconfirmed"
-          ? " No open agent profile window could be confirmed; nothing was opened. Stop and report it."
+          ? " No open agent profile window could be confirmed; nothing was opened."
         : refused[2] === "chrome_window_open_disabled"
-          ? " computer_chrome_window_open is turned off until its fix is proven on a real call, because it opened a new Chrome window instead of a tab. Nothing was opened. Do not retry it: use a tab already open in the agent profile window, or ask an administrator to move the site to the Turnless browser."
+          ? " computer_chrome_window_open is turned off until its fix is proven on a real call, because it opened a new Chrome window instead of a tab. Nothing was opened. Use a tab already open in the agent profile window, or ask an administrator to move the site to the Turnless browser."
         : refused[2] === "chrome_tab_count_unavailable"
-          ? " Turnless could not count the agent profile window's tabs, so it could not prove where a page would land; nothing was opened. Stop and report it."
+          ? " Turnless could not count the agent profile window's tabs, so it could not prove where a page would land; nothing was opened."
         : refused[2]?.startsWith("chrome_profile_")
-          ? " Turnless found no single Chrome profile matching the agent browser settings that it could use, and opened nothing. Stop and report it; never use another profile."
+          ? " Turnless found no single Chrome profile matching the agent browser settings that it could use, and opened nothing. No other profile is used."
         : refused[2] === "site_runs_on_throwaway"
           ? " Sign in to this site on a throwaway desktop: call computer_start with purpose site-sign-in and its siteId."
         : refused[2] === "site_runs_on_turnless_browser"

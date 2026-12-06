@@ -194,13 +194,13 @@ const cookieServer = NodeHttp.createServer((request, response) => {
   response.end(
     popup
       ? `<title>popup probe ${path}</title><style>#go{position:fixed;inset:0;font-size:40px}</style>${popup.replace("OUTSIDE_ORIGIN", outsideOrigin)}`
-      : `<title>cookie probe ${path}</title><h1>cookie probe ${path}</h1>`,
+      : `<title>cookie probe ${path}</title><h1>cookie probe ${path}</h1><script>fetch('/opener'+location.pathname+'/'+(window.opener!==null))</script>`,
   );
 });
 /** Pages that try to open a second window when clicked anywhere. */
 const POPUP_PAGES: Record<string, string> = {
   "/popup-window": `<button id="go" onclick="window.open('/target-window','pop','width=400,height=300')">open</button>`,
-  "/popup-link": `<a id="go" href="/target-link" target="_blank">open</a>`,
+  "/popup-link": `<a id="go" href="/target-link" target="_blank" rel="opener">open</a>`,
   // A sign-in style pop-up: opened blank, then sent to its page.
   "/popup-late": `<button id="go" onclick="const w=window.open('','late','width=400,height=300');w.location='/target-late'">open</button>`,
   "/popup-outside": `<button id="go" onclick="window.open('OUTSIDE_ORIGIN/','out','width=400,height=300')">open</button>`,
@@ -385,9 +385,10 @@ async function main() {
     }
     await sleep(5000);
     await screenshot(`4-${name}`, target ? "cookie probe" : `popup probe /${name}`);
-    const seen = await oneWindow(manager, `after ${name}`);
+    // A pop-up window that keeps its opener stays a window until its site closes.
+    const seen = await manager.windows(company);
     const entry = (await manager.list(company, "seat-one")).find((item) => item.site === name);
-    if (target)
+    if (target) {
       record(
         `${name} opens as a tab beside its page`,
         entry?.tabs === 2 &&
@@ -395,7 +396,12 @@ async function main() {
           (name === "popup-link" || entry.popupsAsTabs >= 1),
         { entry, requested: requested(target) },
       );
-    else
+      record(
+        `${name}: the kept pop-up still has its opener`,
+        requested(`/opener${target}/true`) && !requested(`/opener${target}/false`),
+        { openerRequests: cookieRequests.filter((item) => item.path.startsWith(`/opener${target}`)) },
+      );
+    } else
       record(
         "a pop-up outside the site's origins is refused and counted",
         seen.refusedPopups >= 1,

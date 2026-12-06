@@ -105,12 +105,6 @@ export function TurnlessInboxWatcher() {
     const open = (response: Notifications.NotificationResponse | null) => {
       const data = response?.notification.request.content.data;
       const environmentId = data?.[TURNLESS_PUSH_DATA.environmentId];
-      const meetingId = data?.[TURNLESS_PUSH_DATA.meetingId];
-      const projectId = data?.[TURNLESS_PUSH_DATA.meetingProjectId];
-      if (typeof environmentId === "string" && typeof meetingId === "string" && typeof projectId === "string") {
-        navigation.navigate("Home", { screen: "Company", params: { screen: "MeetingChat", params: { environmentId, projectId, meetingId, title: "Meeting" } } });
-        return;
-      }
       // The Inbox is the actionable home; the To-do list is read-only.
       if (typeof environmentId === "string" && environmentId.length > 0)
         navigation.navigate("Home", { screen: "Inbox" });

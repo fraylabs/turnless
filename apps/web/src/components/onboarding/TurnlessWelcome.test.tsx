@@ -43,34 +43,34 @@ it("#240 R1-4 shows the composer access labels during first setup", async () => 
   await act(async () => {
     renderer = create(<TurnlessWelcome />);
   });
+  expect(
+    renderer!.root
+      .findByProps({ "aria-label": "Character access" })
+      .findAllByType("option")
+      .map((node) => node.children.join("")),
+  ).toEqual(["Supervised", "Auto-accept edits", "Auto", "Full access"]);
+});
+
+it("sets up the company on one screen: no mode choice, no steps", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: vi.fn() });
+  await act(async () => {
+    renderer = create(<TurnlessWelcome />);
+  });
   const root = renderer!.root;
-  const press = (label: string) =>
-    act(async () =>
-      root
-        .findAllByType("button")
-        .find(({ props }) => props.children === label)!
-        .props.onClick(),
-    );
-  await press("Start blank");
+  const labels = root.findAllByType("button").map(({ props }) => props.children);
+  expect(labels).not.toContain("Start blank");
+  expect(labels).not.toContain("Continue");
+  for (const section of ["Your accounts", "Your company", "Your first character"])
+    expect(root.findAllByProps({ "aria-label": section }).length).toBeGreaterThan(0);
+  const create_ = () =>
+    root.findAllByType("button").find(({ props }) => props.children === "Create company")!;
+  expect(create_().props.disabled).toBe(true);
   await act(() =>
     root
       .findAllByType("input")
       .find(({ props }) => props.placeholder === "e.g. Acme")!
       .props.onChange({ target: { value: "Sample Company" } }),
   );
-  await press("Continue");
-  await act(() =>
-    root
-      .findAllByType("input")
-      .find(({ props }) => props.placeholder === "e.g. Work")!
-      .props.onChange({ target: { value: "Sample Work" } }),
-  );
-  await press("Continue");
-  await press("Continue");
-  expect(
-    root
-      .findByType("fieldset")
-      .findAllByType("span")
-      .map((node) => node.children.join("")),
-  ).toEqual(["Supervised", "Auto-accept edits", "Auto", "Full access"]);
+  expect(create_().props.disabled).toBe(false);
 });

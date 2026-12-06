@@ -17,13 +17,14 @@
   },
   "subscriptionPoolingIncluded": false,
   "subscriptionPoolingDefault": false,
-  "updateFeed": false,
+  "updateFeed": true,
   "devOpenMcp": false,
+  "internalTools": false,
   "workspaceDirName": ".turnless",
   "domains": {
-    "accounts": "",
+    "accounts": "accounts.turnless.sh",
     "site": "turnless.sh",
-    "relay": "",
-    "updates": ""
+    "relay": "relay.turnless.sh",
+    "updates": "updates.turnless.sh"
   }
 }

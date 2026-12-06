@@ -12,7 +12,7 @@ import { HttpServer } from "effect/unstable/http";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpProviderSession from "./McpProviderSession.ts";
-import { actingSeat } from "./agentRunSeats.ts";
+import { actingSeat, agentRunWorkflow } from "./agentRunSeats.ts";
 
 export interface McpCredentialRequest {
   readonly threadId: ThreadId;
@@ -173,12 +173,15 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
             ? {
                 actasVault: {
                   url: request.actasVault.url,
-                  token:
-                    ThreadId.make(seat) +
-                    "." +
-                    createHmac("sha256", request.actasVault.brokerToken)
-                      .update("actas-vault-seat:" + seat)
-                      .digest("base64url"),
+                  // A workflow's run holds a capability for this run alone: host custody
+                  // turns it into the workflow's access while the run is live, never the character's.
+                  token: agentRunWorkflow(request.threadId) !== undefined
+                    ? actasVaultRunToken(request.threadId, request.actasVault.brokerToken)
+                    : ThreadId.make(seat) +
+                      "." +
+                      createHmac("sha256", request.actasVault.brokerToken)
+                        .update("actas-vault-seat:" + seat)
+                        .digest("base64url"),
                 },
               }
             : {}),
@@ -315,6 +318,14 @@ const make = Effect.acquireRelease(
 
 export const layer = Layer.effect(McpSessionRegistry, make);
 
+/** A workflow run's own vault capability: good only while host custody lists the run live. */
+export const actasVaultRunToken = (runThreadId: string, brokerToken: string): string =>
+  runThreadId +
+  "." +
+  createHmac("sha256", brokerToken)
+    .update("actas-vault-run:" + runThreadId)
+    .digest("base64url");
+
 /** The server's fill-only vault capability for a thread: the broker takes it for card fields alone. */
 export const actasVaultFillToken = (threadId: string, brokerToken: string): string =>
   threadId +
@@ -344,7 +355,11 @@ export const storeMcpProviderSession = (
   McpProviderSession.setActAsVaultFill(
     config.threadId,
     config.actasVault
-      ? actasVaultFill(config.seatThreadId ?? config.threadId, custody)
+      ? actasVaultFill(
+          // A workflow run fills as itself (custody maps it to its workflow), never as its character.
+          agentRunWorkflow(config.threadId) !== undefined ? config.threadId : (config.seatThreadId ?? config.threadId),
+          custody,
+        )
       : undefined,
   );
 };

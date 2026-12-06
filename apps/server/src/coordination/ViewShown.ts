@@ -17,7 +17,6 @@ export interface Shown {
   compacted: string;
   notes?: string;
   view?: ReadonlyArray<string>;
-  treePending?: boolean;
 }
 
 export function conversationOf(resumeCursor: string | null | undefined): string | null {
@@ -71,23 +70,6 @@ export function contextDue(
 }
 
 const shownKey = (threadId: string) => `where-you-are:${threadId}`;
-const treeShownKey = (threadId: string) => `history-tree-shown:${threadId}`;
-
-/** Tree receipt is separate: message-only turns do not consume the task view. */
-export const treeShownNote = (threadId: string, record: Shown) => ({
-  text: "", key: treeShownKey(threadId), hash: JSON.stringify({ conversation: record.conversation, compacted: record.compacted }),
-});
-export function readTreeShown(store: BoardStore, threadId: string): Shown | undefined {
-  const row = store.db.prepare("SELECT value FROM turnless_delivery_meta WHERE key=?").get(treeShownKey(threadId)) as { value: string } | undefined;
-  if (!row) return undefined;
-  try {
-    const record: unknown = JSON.parse(row.value);
-    if (!record || typeof record !== "object") return undefined;
-    const { conversation, compacted } = record as Record<string, unknown>;
-    if ((conversation !== null && typeof conversation !== "string") || typeof compacted !== "string") return undefined;
-    return { conversation, compacted };
-  } catch { return undefined; }
-}
 
 /**
  * The record as one of the delivery's notes (see stageDeliveryNotes): kept only once
@@ -124,7 +106,7 @@ export function readShown(store: BoardStore, threadId: string): Shown | undefine
   try {
     const value: unknown = JSON.parse(row.value);
     if (!value || typeof value !== "object") return undefined;
-    const { conversation, compacted, notes, view, treePending } = value as Record<string, unknown>;
+    const { conversation, compacted, notes, view } = value as Record<string, unknown>;
     if (
       (conversation !== null && typeof conversation !== "string") ||
       typeof compacted !== "string"
@@ -135,7 +117,6 @@ export function readShown(store: BoardStore, threadId: string): Shown | undefine
       compacted,
       ...(typeof notes === "string" ? { notes } : {}),
       ...(Array.isArray(view) && view.every((line) => typeof line === "string") ? { view } : {}),
-      ...(treePending === true ? { treePending: true } : {}),
     };
   } catch {
     return undefined;

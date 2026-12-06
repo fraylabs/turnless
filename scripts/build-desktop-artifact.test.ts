@@ -297,23 +297,30 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     );
   });
 
-  it("Dev and public builds disable publishing without an update domain", () => {
+  it("Dev builds disable publishing; public builds update from turnless.sh", () => {
     const options = { mockUpdates: false, mockUpdateServerPort: undefined };
-    for (const id of ["dev", "public"]) {
-      const brand = readTurnlessBrand(NodePath.join(TURNLESS_BRANDS_DIR, `${id}.json`));
-      assert.isFalse(brand.updateFeed);
-      assert.equal(brand.domains.updates, "");
-      assert.deepEqual(resolveTurnlessPublishConfig(brand, "0.1.0", options), []);
-    }
+    const dev = readTurnlessBrand(NodePath.join(TURNLESS_BRANDS_DIR, "dev.json"));
+    assert.isFalse(dev.updateFeed);
+    assert.equal(dev.domains.updates, "");
+    assert.deepEqual(resolveTurnlessPublishConfig(dev, "0.1.0", options), []);
+    const pub = readTurnlessBrand(NodePath.join(TURNLESS_BRANDS_DIR, "public.json"));
+    assert.deepEqual(resolveTurnlessPublishConfig(pub, "0.1.0", options), [
+      {
+        provider: "generic",
+        url: "https://updates.turnless.sh/stable",
+        channel: "latest",
+        useMultipleRangeRequest: false,
+      },
+    ]);
   });
 
-  it("electron-builder writes no app-update.yml for Dev and public builds even inside a GitHub repository", async () => {
+  it("electron-builder writes no app-update.yml for Dev builds even inside a GitHub repository", async () => {
     const require = NodeModule.createRequire(import.meta.url);
     const { PublishManager } = require("app-builder-lib/out/publish/PublishManager.js");
     const { CancellationToken } = require("builder-util-runtime");
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "turnless-no-feed-"));
     try {
-      for (const id of ["dev", "public"]) {
+      for (const id of ["dev"]) {
         const brand = readTurnlessBrand(NodePath.join(TURNLESS_BRANDS_DIR, `${id}.json`));
         const publish = resolveTurnlessPublishConfig(brand, "0.1.0", {
           mockUpdates: false,

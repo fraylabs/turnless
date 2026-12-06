@@ -1,3 +1,4 @@
+import { INTERNAL_TOOLS_INCLUDED } from "@t3tools/contracts";
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -16,7 +17,6 @@ import { Collapsible, CollapsiblePanel } from "../../components/ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { cn } from "../../lib/utils";
 import { useCompanyScope } from "./CompanyScope";
-import { useMeetingFeed } from "./MeetingFeed";
 
 /** The company's name (it opens the company page) with an arrow beside it for today's company menu. */
 export function CompanyHeader({
@@ -33,8 +33,6 @@ export function CompanyHeader({
   const navigate = useNavigate();
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const nameRowRef = useRef<HTMLDivElement>(null);
-  // A grey dot on the company's picture while a meeting is unread.
-  const unreadMeeting = useMeetingFeed().meetings.some((room) => room.unread);
   const collapsedByCompanyId = useUiStateStore((state) => state.teamSwitcherCollapsedByCompanyId);
   const setTeamSwitcherCollapsed = useUiStateStore((state) => state.setTeamSwitcherCollapsed);
   const teamsCollapsed = company
@@ -56,13 +54,6 @@ export function CompanyHeader({
         >
           <span className="relative shrink-0">
             <CompanyMark name={company?.name ?? "Turnless"} />
-            {unreadMeeting ? (
-              <span
-                role="img"
-                aria-label="Unread meeting"
-                className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-muted-foreground ring-2 ring-sidebar"
-              />
-            ) : null}
           </span>
           <span className="min-w-0 flex-1 truncate text-sm font-semibold">
             {company?.name ?? (scope?.loading ? "Loading…" : null)}
@@ -98,9 +89,9 @@ export function CompanyHeader({
                 aria-current={item.id === company?.id ? "true" : undefined}
                 className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted"
                 onClick={() => {
-                  scope.select(item.id);
                   setSwitcherOpen(false);
-                  void navigate({ to: "/inbox" });
+                  // Leave any open chat first, so it can't pull the selection back.
+                  void navigate({ to: "/inbox" }).then(() => scope.select(item.id));
                 }}
               >
                 <CompanyMark name={item.name} />
@@ -197,11 +188,11 @@ export function CompanyHeader({
               className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-sm hover:bg-muted"
               onClick={() => {
                 setSwitcherOpen(false);
-                void navigate({ to: "/settings/connections" });
+                void navigate({ to: INTERNAL_TOOLS_INCLUDED ? "/settings/connections" : "/settings/providers" });
               }}
             >
               <Link2Icon className="size-4" />
-              Accounts & connections
+              {INTERNAL_TOOLS_INCLUDED ? "Accounts & connections" : "Accounts"}
             </button>
             <button
               type="button"

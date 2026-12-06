@@ -256,6 +256,18 @@ describe.each([".turnless", ".turnless"])("write boundaries in a %s folder", (na
     expect(mayWrite(boundary!, "escape/auth.json", project)).toBe(false);
   });
 
+  it("gives a project opened through a linked folder a scratch path with no link in it", () => {
+    const f = fixture();
+    const real = NodePath.join(f.base, "real-project");
+    NodeFS.mkdirSync(real, { recursive: true });
+    const linked = NodePath.join(f.base, "linked-project");
+    NodeFS.symlinkSync(real, linked);
+    const scratch = agentScratch(linked, "seat", "linux", f.base);
+    dirs.push(scratch);
+    expect(NodeFS.realpathSync(scratch)).toBe(scratch);
+    expect(scratch.startsWith(NodeFS.realpathSync(real))).toBe(true);
+  });
+
   it("gives long Mac project paths short private scratch without widening other writes", () => {
     const f = fixture();
     const workspace = NodePath.join(f.base, "long".repeat(30));

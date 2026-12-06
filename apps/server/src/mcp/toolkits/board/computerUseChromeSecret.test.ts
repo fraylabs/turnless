@@ -229,7 +229,7 @@ it("carries only allowlisted host diagnostic codes through the Chrome create ref
     );
     expect(computerChromePrivateInputFailureDetail((failure as Error).message)).toBe(
       "Private Chrome input was refused by the host (reason: upstream_unavailable; detail: chrome_profile_unavailable)." +
-        " Turnless found no single Chrome profile matching the agent browser settings that it could use, and opened nothing. Stop and report it; never use another profile.",
+        " Turnless found no single Chrome profile matching the agent browser settings that it could use, and opened nothing. No other profile is used.",
     );
     expect((failure as Error).message).not.toContain("private/path");
     expect(
@@ -256,7 +256,7 @@ it("carries only allowlisted host diagnostic codes through the Chrome create ref
         "Private Chrome input was refused (upstream_unavailable:chrome_window_not_on_current_space).",
       ),
     ).toContain(
-      "detail: chrome_window_not_on_current_space). Turnless found no Chrome window on any of the Mac's Spaces, full screen included. Stop and report it.",
+      "detail: chrome_window_not_on_current_space). Turnless found no Chrome window on any of the Mac's Spaces, full screen included.",
     );
     expect(computerChromePrivateInputFailureDetail(
       "Private Chrome input was refused (upstream_unavailable:chrome_profile_window_unconfirmed).",

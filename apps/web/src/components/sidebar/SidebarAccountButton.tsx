@@ -1,9 +1,10 @@
 import type {
   EnvironmentId,
+  TurnlessAccountSignInInput,
   TurnlessAccountState,
   TurnlessRemoteAccessStatus,
 } from "@t3tools/contracts";
-import { CircleUserRoundIcon, LogInIcon, LogOutIcon } from "lucide-react";
+import { CircleUserRoundIcon, LogInIcon, LogOutIcon, MailIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useState } from "react";
 
 import { turnlessAccountsConfigured } from "../../branding";
@@ -15,6 +16,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/men
 import { SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { EmailSignInDialog } from "./EmailSignInDialog";
 import { accountButtonShown, accountButtonView } from "./SidebarAccountButton.logic";
 
 /** While the browser holds the sign-in, read the stored account this often. */
@@ -23,7 +25,8 @@ const SIGNING_IN_POLL_MS = 2_000;
 const FIRST_READ_POLL_MS = 3_000;
 
 /**
- * The Turnless account, beside Settings in the sidebar: sign in with Google, see who is signed in,
+ * The Turnless account, beside Settings in the sidebar: sign in with Apple, Google or an emailed
+ * code (the same ways as the phone), see who is signed in,
  * sign out. The icon follows the account stored on the Mac, never a note held by this component.
  */
 export const SidebarAccountButton = memo(function SidebarAccountButton() {
@@ -53,6 +56,7 @@ function AccountButton({ environmentId }: { readonly environmentId: EnvironmentI
   const [reach, setReach] = useState<TurnlessRemoteAccessStatus | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     const [nextAccount, nextReach] = await Promise.all([
@@ -84,15 +88,20 @@ function AccountButton({ environmentId }: { readonly environmentId: EnvironmentI
     return () => window.clearInterval(timer);
   }, [refresh, signingIn, unread]);
 
-  const startSignIn = async () => {
+  const startSignIn = async (method: "apple" | "google") => {
     setNote(null);
     setSigningIn(true);
-    const result = await signIn({ environmentId, input: {} });
+    const result = await signIn({ environmentId, input: { method } });
     setSigningIn(false);
     if (result._tag !== "Success") setNote("Couldn't sign in to Turnless. Try again.");
     else if (!result.value.signedIn)
       setNote(result.value.reason ?? "Couldn't sign in to Turnless. Try again.");
     await refresh();
+  };
+
+  const sendEmailSignIn = async (input: TurnlessAccountSignInInput) => {
+    const result = await signIn({ environmentId, input });
+    return result._tag === "Success" ? result.value : null;
   };
 
   const startSignOut = async () => {
@@ -144,10 +153,20 @@ function AccountButton({ environmentId }: { readonly environmentId: EnvironmentI
             <>
               <MenuSeparator />
               {view.action === "sign-in" ? (
-                <MenuItem onClick={() => void startSignIn()}>
-                  <LogInIcon />
-                  Sign in with Google
-                </MenuItem>
+                <>
+                  <MenuItem onClick={() => void startSignIn("apple")}>
+                    <LogInIcon />
+                    Sign in with Apple
+                  </MenuItem>
+                  <MenuItem onClick={() => void startSignIn("google")}>
+                    <LogInIcon />
+                    Sign in with Google
+                  </MenuItem>
+                  <MenuItem onClick={() => setEmailOpen(true)}>
+                    <MailIcon />
+                    Sign in with email
+                  </MenuItem>
+                </>
               ) : (
                 <MenuItem onClick={() => void startSignOut()}>
                   <LogOutIcon />
@@ -158,6 +177,15 @@ function AccountButton({ environmentId }: { readonly environmentId: EnvironmentI
           )}
         </MenuPopup>
       </Menu>
+      <EmailSignInDialog
+        open={emailOpen}
+        onOpenChange={setEmailOpen}
+        send={sendEmailSignIn}
+        onSignedIn={() => {
+          setNote(null);
+          void refresh();
+        }}
+      />
     </SidebarMenuItem>
   );
 }

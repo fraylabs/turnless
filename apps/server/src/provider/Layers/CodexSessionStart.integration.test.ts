@@ -13,7 +13,6 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { HostProcessPlatform } from "@t3tools/shared/hostProcess";
-import { BoardStore } from "@turnless/board-engine";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
@@ -209,42 +208,6 @@ describe("Codex session starts", () => {
     );
   }
 
-  it.effect("applies the configured seat limit on real start and resume, but not to another thread", () =>
-    Effect.gen(function* () {
-      const root = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "codex-pilot-")));
-      yield* Effect.addFinalizer(() => Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true })));
-      const database = NodePath.join(root, "board.sqlite");
-      const board = new BoardStore({ path: database });
-      try {
-        board.db.exec("CREATE TABLE turnless_agent_roster(native_thread_id TEXT,lifecycle TEXT); INSERT INTO turnless_agent_roster VALUES('seat','active')");
-      } finally { board.close(); }
-      NodeFS.writeFileSync(NodePath.join(root, ".turnless-experiment"), "");
-      NodeFS.writeFileSync(NodePath.join(root, "board-view.json"), encodeFixtureJson({ version: "turnless.board-view.v2", projects: [{ projectId: "p", title: "Project", database }] }), { mode: 0o600 });
-      NodeFS.writeFileSync(NodePath.join(root, "seat-compaction.json"), encodeFixtureJson({ seats: { seat: { codex: 120_000 }, bystander: { codex: 120_000 } } }), { mode: 0o600 });
-      const scriptPath = NodePath.join(root, "script.json");
-      NodeFS.writeFileSync(scriptPath, encodeFixtureJson({ rootThreadId: "provider-thread", notifications: [], recordThreadOpens: true, skills: [] }));
-      const start = (threadId: string, resumeCursor?: CodexResumeCursor) => Effect.gen(function* () {
-        const runtime = yield* makeCodexSessionRuntime({ threadId: ThreadId.make(threadId), binaryPath: peerPath,
-          homePath: root, cwd: root, runtimeMode: "full-access", compactionRoot: root,
-          environment: { ...process.env, T3_CODEX_COLLAB_SCRIPT: scriptPath, TURNLESS_EXPERIMENT_ROOT: "/not-the-host-root" },
-          ...(resumeCursor ? { resumeCursor } : {}) });
-        const session = yield* runtime.start();
-        yield* runtime.close;
-        return session.resumeCursor as CodexResumeCursor;
-      }).pipe(Effect.scoped);
-      const cursor = yield* start("seat");
-      yield* start("seat", cursor);
-      yield* start("bystander");
-      const opens = NodeFS.readFileSync(`${scriptPath}.opens`, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { method: string; params: { config?: Record<string, unknown> } });
-      assert.deepEqual(opens.map((open) => open.method), ["thread/start", "thread/resume", "thread/start"]);
-      assert.equal(opens[0]?.params.config?.model_auto_compact_token_limit, 120_000);
-      assert.equal(opens[1]?.params.config?.model_auto_compact_token_limit, 120_000);
-      assert.equal(opens[0]?.params.config?.model_auto_compact_token_limit_scope, "total");
-      assert.equal(opens[1]?.params.config?.model_auto_compact_token_limit_scope, "total");
-      assert.isUndefined(opens[2]?.params.config?.model_auto_compact_token_limit);
-      assert.isUndefined(opens[2]?.params.config?.model_auto_compact_token_limit_scope);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
   it.effect(
     "keep a conversation's instructions and skills across restarts and accounts, with one fingerprint each",
     () => {

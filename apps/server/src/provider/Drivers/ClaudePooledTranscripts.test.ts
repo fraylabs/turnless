@@ -28,6 +28,20 @@ async function write(path: string, text: string): Promise<void> {
 const session = "f0000006-0000-4000-b000-000000000006";
 
 describe("Claude pooled transcripts", () => {
+  it("finds a linked workspace's transcript under its real folder, where Claude files it", async () => {
+    await withRoot(async (root) => {
+      const real = NodePath.join(root, "real");
+      await NodeFSP.mkdir(real);
+      const cwd = NodePath.join(root, "link");
+      await NodeFSP.symlink("real", cwd);
+      const key = claudeProjectKey(real);
+      const first = NodePath.join(root, "first");
+      const second = NodePath.join(root, "second");
+      await write(NodePath.join(first, "projects", key, `${session}.jsonl`), "transcript\n");
+      expect(await bridgeClaudeTranscript({ configDir: second, configDirs: [first, second], cwd, sessionId: session })).toBe("linked");
+      expect(await NodeFSP.readFile(NodePath.join(second, "projects", key, `${session}.jsonl`), "utf8")).toBe("transcript\n");
+    });
+  });
   it("refuses a non-directory artifact path before linking the transcript", async () => {
     await withRoot(async (root) => {
       const cwd = NodePath.join(root, "project");

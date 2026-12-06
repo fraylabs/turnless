@@ -152,6 +152,168 @@ function withFakeCodexEnv<A, E, R>(
   }).pipe(Effect.scoped);
 }
 
+const CAMERA_TEST_MODEL_SELECTION = createModelSelection(
+  ProviderInstanceId.make("codex"),
+  "gpt-6-luna",
+  [{ id: "reasoningEffort", value: "low" }],
+);
+
+interface FakeAppServerInput {
+  /** The model's last message, as the session would hand it back. */
+  answer: string;
+  /** Tool servers the account's own folder would bring. */
+  toolServers?: ReadonlyArray<string>;
+  /** What a turn does: answer, start something that is not an answer, or fail for usage. */
+  turn?: "answer" | "tool" | "usage-limit";
+}
+
+const FakeAppServerLogLine = Schema.Struct({
+  pid: Schema.Number,
+  kind: Schema.Literals(["launch", "request"]),
+  args: Schema.optionalKey(Schema.Array(Schema.String)),
+  hasApiKey: Schema.optionalKey(Schema.Boolean),
+  method: Schema.optionalKey(Schema.String),
+  params: Schema.optionalKey(Schema.Unknown),
+});
+type FakeAppServerLogLine = typeof FakeAppServerLogLine.Type;
+const decodeFakeAppServerLogLine = Schema.decodeUnknownSync(
+  Schema.fromJsonString(FakeAppServerLogLine),
+);
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+// A stand-in for `codex app-server`: it speaks just enough of the protocol for one
+// kept session, and writes each launch and each request to a log the test reads.
+function makeFakeCodexAppServer(dir: string, input: FakeAppServerInput) {
+  return Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const logPath = path.join(dir, "app-server.log");
+    const plan = encodeJson({
+      logPath,
+      answer: input.answer,
+      toolServers: input.toolServers ?? [],
+      turn: input.turn ?? "answer",
+    });
+    const codexPath = writeFakeCli({
+      directory: path.join(dir, "bin"),
+      name: "codex",
+      source: [
+        'import * as NodeFS from "node:fs";',
+        'import * as NodeReadline from "node:readline";',
+        `const plan = ${plan};`,
+        "const record = (line) =>",
+        '  NodeFS.appendFileSync(plan.logPath, JSON.stringify({ pid: process.pid, ...line }) + "\\n");',
+        'const write = (message) => process.stdout.write(JSON.stringify(message) + "\\n");',
+        'const notify = (method, params) => write({ jsonrpc: "2.0", method, params });',
+        "record({",
+        '  kind: "launch",',
+        "  args: process.argv.slice(2),",
+        '  hasApiKey: "OPENAI_API_KEY" in process.env || "CODEX_API_KEY" in process.env,',
+        "});",
+        "let threads = 0;",
+        "let turns = 0;",
+        'NodeReadline.createInterface({ input: process.stdin }).on("line", (line) => {',
+        "  const { id, method, params } = JSON.parse(line);",
+        "  if (id === undefined || method === undefined) return;",
+        '  record({ kind: "request", method, params });',
+        '  if (method === "initialize") {',
+        "    write({",
+        "      id,",
+        "      result: {",
+        '        userAgent: "fake-app-server/0.0.0",',
+        '        codexHome: "/tmp",',
+        '        platformFamily: "unix",',
+        '        platformOs: "linux",',
+        "      },",
+        "    });",
+        '  } else if (method === "mcpServerStatus/list") {',
+        "    const data = plan.toolServers.map((name) => ({",
+        "      name,",
+        "      tools: {},",
+        '      authStatus: "unsupported",',
+        "      resources: [],",
+        "      resourceTemplates: [],",
+        "    }));",
+        "    write({ id, result: { data } });",
+        '  } else if (method === "thread/start") {',
+        "    threads += 1;",
+        "    write({ id, result: { thread: { id: `thread-${process.pid}-${threads}` } } });",
+        '  } else if (method === "turn/start") {',
+        "    turns += 1;",
+        "    const threadId = params.threadId;",
+        "    const turnId = `turn-${turns}`;",
+        '    write({ id, result: { turn: { id: turnId, items: [], status: "inProgress" } } });',
+        '    if (plan.turn === "tool") {',
+        '      notify("item/started", {',
+        '        item: { type: "plan", id: "item-1", text: "run something" },',
+        "        startedAtMs: 1,",
+        "        threadId,",
+        "        turnId,",
+        "      });",
+        '    } else if (plan.turn === "usage-limit") {',
+        '      notify("turn/completed", {',
+        "        threadId,",
+        "        turn: {",
+        "          id: turnId,",
+        "          items: [],",
+        '          status: "failed",',
+        '          error: { message: "The usage limit is reached.", codexErrorInfo: "usageLimitExceeded" },',
+        "        },",
+        "      });",
+        "    } else {",
+        '      notify("item/completed", {',
+        "        completedAtMs: 1,",
+        '        item: { type: "agentMessage", id: "item-1", text: plan.answer },',
+        "        threadId,",
+        "        turnId,",
+        "      });",
+        '      notify("turn/completed", {',
+        "        threadId,",
+        '        turn: { id: turnId, items: [], status: "completed" },',
+        "      });",
+        "    }",
+        "  } else {",
+        '    write({ id, error: { code: -32601, message: "not supported" } });',
+        "  }",
+        "});",
+      ].join("\n"),
+    });
+    return { codexPath, logPath };
+  });
+}
+
+function withFakeCodexAppServer<A, E, R>(
+  input: FakeAppServerInput & {
+    launchArgs?: string;
+    environment?: NodeJS.ProcessEnv;
+  },
+  effectFn: (
+    textGeneration: TextGeneration.TextGeneration["Service"],
+    readLog: Effect.Effect<ReadonlyArray<FakeAppServerLogLine>>,
+  ) => Effect.Effect<A, E, R>,
+) {
+  return Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-codex-camera-" });
+    const { codexPath, logPath } = yield* makeFakeCodexAppServer(tempDir, input);
+    const config = decodeCodexSettings({ binaryPath: codexPath, launchArgs: input.launchArgs });
+    const hostEnvironment = yield* HostProcessEnvironment;
+    const textGeneration = yield* makeCodexTextGeneration(
+      config,
+      input.environment === undefined ? undefined : { ...hostEnvironment, ...input.environment },
+    );
+    const readLog = fs.readFileString(logPath).pipe(
+      Effect.map((text) =>
+        text
+          .split("\n")
+          .filter((line) => line.length > 0)
+          .map((line) => decodeFakeAppServerLogLine(line)),
+      ),
+      Effect.orDie,
+    );
+    return yield* effectFn(textGeneration, readLog);
+  }).pipe(Effect.scoped);
+}
+
 it.layer(CodexTextGenerationTestLayer)("CodexTextGeneration", (it) => {
   it.effect(
     "runs coordinator decisions without user config and normalizes structured answers",
@@ -191,6 +353,143 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGeneration", (it) => {
             });
           }),
       ),
+  );
+
+  it.effect(
+    "answers pictures in one kept session with no tools, user launch args or billed key",
+    () =>
+      withFakeCodexAppServer(
+        {
+          answer: JSON.stringify({ answer: "  B. 3 hours 25 minutes \n" }),
+          launchArgs: "--dangerously-bypass-approvals-and-sandbox",
+          environment: { OPENAI_API_KEY: "made-up-key" },
+        },
+        (generation, readLog) =>
+          Effect.gen(function* () {
+            for (const _ of [1, 2]) {
+              const result = yield* generation.generateCameraAnswer!({
+                imagePath: "/made-up/picture.jpg",
+                modelSelection: CAMERA_TEST_MODEL_SELECTION,
+              });
+              expect(result).toEqual({ answer: "B. 3 hours 25 minutes" });
+            }
+            const log = yield* readLog;
+            const launches = log.filter((line) => line.kind === "launch");
+            expect(launches.length).toBe(1);
+            const args = ` ${launches[0]!.args!.join(" ")} `;
+            expect(launches[0]!.args![0]).toBe("app-server");
+            expect(args).toContain(" --disable shell_tool ");
+            expect(args).toContain(" --disable unified_exec ");
+            expect(args).toContain(' web_search="disabled" ');
+            expect(args).not.toContain("--dangerously-bypass-approvals-and-sandbox");
+            expect(launches[0]!.hasApiKey).toBe(false);
+
+            const threads = log.filter((line) => line.method === "thread/start");
+            expect(threads.length).toBe(3);
+            for (const thread of threads) {
+              expect(thread.params).toMatchObject({
+                approvalPolicy: "never",
+                sandbox: "read-only",
+                ephemeral: true,
+                model: "gpt-6-luna",
+              });
+            }
+            const turns = log.filter((line) => line.method === "turn/start");
+            expect(turns.length).toBe(2);
+            expect(turns[0]!.params).toMatchObject({
+              model: "gpt-6-luna",
+              effort: "low",
+              outputSchema: { type: "object", required: ["answer"] },
+              input: [{ type: "text" }, { type: "localImage", path: "/made-up/picture.jpg" }],
+            });
+            expect(encodeJson(turns[0]!.params)).toContain(
+              "question shown in the attached picture",
+            );
+          }),
+      ),
+  );
+
+  it.effect("switches off the account's own tool servers by name before any picture", () =>
+    withFakeCodexAppServer(
+      { answer: JSON.stringify({ answer: "42" }), toolServers: ["node_repl", "docs server"] },
+      (generation, readLog) =>
+        Effect.gen(function* () {
+          const result = yield* generation.generateCameraAnswer!({
+            imagePath: "/made-up/picture.jpg",
+            modelSelection: CAMERA_TEST_MODEL_SELECTION,
+          });
+          expect(result).toEqual({ answer: "42" });
+          const log = yield* readLog;
+          const launches = log.filter((line) => line.kind === "launch");
+          expect(launches.length).toBe(2);
+          expect(launches[0]!.args!.join(" ")).not.toContain("mcp_servers.");
+          expect(launches[1]!.args).toContain("mcp_servers.node_repl.enabled=false");
+          expect(launches[1]!.args).toContain('mcp_servers."docs server".enabled=false');
+          expect(launches[1]!.args!.join(" ")).toContain("--disable shell_tool");
+          const used = log.filter(
+            (line) => line.method === "thread/start" || line.method === "turn/start",
+          );
+          expect(used.length).toBe(3);
+          for (const line of used) expect(line.pid).toBe(launches[1]!.pid);
+          for (const thread of used.filter((line) => line.method === "thread/start")) {
+            expect(thread.params).toMatchObject({
+              config: { web_search: "disabled", "mcp_servers.node_repl.enabled": false },
+            });
+          }
+        }),
+    ),
+  );
+
+  it.effect(
+    "fails the answer and ends the session when a turn starts anything but its answer",
+    () =>
+      withFakeCodexAppServer({ answer: "unused", turn: "tool" }, (generation, readLog) =>
+        Effect.gen(function* () {
+          const ask = generation.generateCameraAnswer!({
+            imagePath: "/made-up/picture.jpg",
+            modelSelection: CAMERA_TEST_MODEL_SELECTION,
+          }).pipe(Effect.flip);
+          expect((yield* ask).detail).toContain("something other than an answer");
+          expect((yield* ask).detail).toContain("something other than an answer");
+          const launches = (yield* readLog).filter((line) => line.kind === "launch");
+          expect(launches.length).toBe(2);
+          expect(launches[0]!.pid).not.toBe(launches[1]!.pid);
+        }),
+      ),
+  );
+
+  it.effect("says the account refused when a camera answer fails for usage", () =>
+    withFakeCodexAppServer({ answer: "unused", turn: "usage-limit" }, (generation) =>
+      Effect.gen(function* () {
+        const error = yield* generation.generateCameraAnswer!({
+          imagePath: "/made-up/picture.jpg",
+          modelSelection: CAMERA_TEST_MODEL_SELECTION,
+        }).pipe(Effect.flip);
+        expect(TextGeneration.accountRefusal(error)?.reason).toBe("usage-limit");
+      }),
+    ),
+  );
+
+  it.effect("gets the camera session ready before the first picture", () =>
+    withFakeCodexAppServer({ answer: JSON.stringify({ answer: "42" }) }, (generation, readLog) =>
+      Effect.gen(function* () {
+        yield* generation.prepareCameraAnswer!({ modelSelection: CAMERA_TEST_MODEL_SELECTION });
+        const before = yield* readLog;
+        expect(before.filter((line) => line.kind === "launch").length).toBe(1);
+        expect(before.filter((line) => line.method === "thread/start").length).toBe(1);
+        expect(before.filter((line) => line.method === "turn/start").length).toBe(0);
+
+        yield* generation.prepareCameraAnswer!({ modelSelection: CAMERA_TEST_MODEL_SELECTION });
+        const result = yield* generation.generateCameraAnswer!({
+          imagePath: "/made-up/picture.jpg",
+          modelSelection: CAMERA_TEST_MODEL_SELECTION,
+        });
+        expect(result).toEqual({ answer: "42" });
+        const after = yield* readLog;
+        expect(after.filter((line) => line.kind === "launch").length).toBe(1);
+        expect(after.filter((line) => line.method === "thread/start").length).toBe(2);
+      }),
+    ),
   );
 
   it.effect("generates and sanitizes commit messages without branch by default", () =>

@@ -2677,25 +2677,33 @@ export function resolveTurnlessBuildUpdateFeed(
   version: string,
   options: Pick<ResolvedBuildOptions, "mockUpdates" | "mockUpdateServerPort">,
   qaLocalUpdatePort?: number,
+  updatesDomain: string = turnlessBrand.domains.updates,
 ) {
   const baseUrl = options.mockUpdates
     ? resolveMockUpdateServerUrl(options.mockUpdateServerPort)
     : qaLocalUpdatePort !== undefined
       ? `http://127.0.0.1:${qaLocalUpdatePort}`
-      : turnlessBrand.domains.updates
-        ? `https://${turnlessBrand.domains.updates}`
+      : updatesDomain
+        ? `https://${updatesDomain}`
         : "";
   return turnlessUpdateFeed(resolveDesktopUpdateChannel(version), baseUrl);
 }
 
 export function resolveTurnlessPublishConfig(
-  brand: { readonly updateFeed?: boolean },
+  brand: { readonly updateFeed?: boolean; readonly domains?: { readonly updates?: string } },
   version: string,
   options: Pick<ResolvedBuildOptions, "mockUpdates" | "mockUpdateServerPort">,
   qaLocalUpdatePort?: number,
 ) {
   return brand.updateFeed === true
-    ? [resolveTurnlessBuildUpdateFeed(version, options, qaLocalUpdatePort)]
+    ? [
+        resolveTurnlessBuildUpdateFeed(
+          version,
+          options,
+          qaLocalUpdatePort,
+          brand.domains?.updates ?? turnlessBrand.domains.updates,
+        ),
+      ]
     : [];
 }
 

@@ -30,9 +30,14 @@ CF_ZONE_NAME = ""
 # The only hostnames that serve the relay API; every other unregistered host gets 404.
 # Local testing: wrangler dev --local --var API_HOSTS:127.0.0.1
 API_HOSTS = ""
-# Closed: only MOBILE_ALLOWED (comma-separated Mac IDs, set at deploy) may get an
-# address, connect, push or receive phone traffic. "open" would let anyone register.
+# Closed: only MOBILE_ALLOWED (comma-separated Mac IDs, set at deploy) and Macs whose
+# account has a paid plan (ACCOUNTS_ORIGIN below) may connect, push or receive phone
+# traffic. Any registered Mac may get an address. "open" would let any Mac in.
 MOBILE_GATE = "closed"
 MOBILE_ALLOWED = ""
+# Optional account service that answers GET /v1/relay/mac-plan?macId= with {"active":bool}.
+# Set its origin here and the shared secret with: wrangler secret put ACCOUNTS_RELAY_SECRET
+# A [[services]] binding named ACCOUNTS is used instead of a public fetch when present.
+ACCOUNTS_ORIGIN = ""
 # Each optional named tunnel consumes one DNS record.
 MAX_TUNNELS = "150"

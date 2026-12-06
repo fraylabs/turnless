@@ -18,8 +18,6 @@ import {
   TurnId,
 } from "@t3tools/contracts";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import { isBoardSeat } from "../../board/CompanyBoardAccess.ts";
-import { seatCompactionLimit } from "../seatCompaction.ts";
 import { normalizeModelSlug } from "@t3tools/shared/model";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
@@ -213,8 +211,6 @@ type CodexThreadItem =
 
 export interface CodexSessionRuntimeOptions {
   readonly threadId: ThreadId;
-  /** Host Board root, separate from the provider child environment. */
-  readonly compactionRoot?: string;
   readonly desktopStateDir?: string;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly binaryPath: string;
@@ -2558,17 +2554,7 @@ export const makeCodexSessionRuntime = (
         cwds: [options.cwd],
         forceReload: true,
       });
-      const pilotRoot = options.compactionRoot;
-      const pilotLimit = seatCompactionLimit(pilotRoot, options.threadId, "codex");
-      const skillConfig = {
-        ...managedCodexSkillConfig(discoveredSkills),
-        ...(pilotLimit !== undefined && isBoardSeat(pilotRoot, options.threadId)
-          ? {
-              model_auto_compact_token_limit: pilotLimit,
-              model_auto_compact_token_limit_scope: "total",
-            }
-          : {}),
-      };
+      const skillConfig = managedCodexSkillConfig(discoveredSkills);
       const resumeThreadId = readResumeCursorThreadId(options.resumeCursor);
 
       const opened = yield* openCodexThread({

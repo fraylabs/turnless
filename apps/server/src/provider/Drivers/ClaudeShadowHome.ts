@@ -28,6 +28,19 @@ export function claudeProjectKey(cwd: string): string {
 }
 
 /**
+ * The project key Claude files a session's transcript under. Claude runs in the real
+ * folder, so a linked workspace (one folder a link to another) is keyed by its target.
+ */
+export function claudeCwdKey(cwd: string): string {
+  const resolved = NodePath.resolve(cwd);
+  try {
+    return claudeProjectKey(NodeFS.realpathSync(resolved));
+  } catch {
+    return claudeProjectKey(resolved);
+  }
+}
+
+/**
  * Whether Claude has a saved conversation to resume: its transcript under any of the
  * account's config folders. A brand-new seat records its session ID before its first
  * turn runs; if that first start fails, there is nothing to resume, and resuming
@@ -39,7 +52,7 @@ export function claudeTranscriptExists(
   sessionId: string,
 ): boolean {
   if (!/^[a-zA-Z0-9-]+$/.test(sessionId)) return false;
-  const key = claudeProjectKey(NodePath.resolve(cwd));
+  const key = claudeCwdKey(cwd);
   return configDirs.some(
     (dir) =>
       dir !== undefined &&

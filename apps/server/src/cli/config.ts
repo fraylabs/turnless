@@ -1,6 +1,6 @@
 import * as NetService from "@t3tools/shared/Net";
 import { parsePersistedServerObservabilitySettings } from "@t3tools/shared/serverSettings";
-import { DesktopBackendBootstrap, PortSchema } from "@t3tools/contracts";
+import { DesktopBackendBootstrap, INTERNAL_TOOLS_INCLUDED, PortSchema } from "@t3tools/contracts";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -389,7 +389,8 @@ export const resolveServerConfig = (
       resourceMonitorPath,
       agentBrowserDir,
       agentDesktopDir,
-      actasCustody: bootstrap?.actasCustody,
+      // The public app has no ActAs; without custody its keep-alive, vault wake and tools stay off.
+      actasCustody: INTERNAL_TOOLS_INCLUDED ? bootstrap?.actasCustody : undefined,
       autoBootstrapProjectFromCwd,
       logWebSocketEvents,
     };

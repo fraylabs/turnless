@@ -22,7 +22,6 @@ import {
   type McpServerStatus,
 } from "@anthropic-ai/claude-agent-sdk";
 import { parseCliArgs } from "@t3tools/shared/cliArgs";
-import { HostProcessEnvironment } from "@t3tools/shared/hostProcess";
 import { egressRelayPort } from "../../coordination/EgressRelay.ts";
 import {
   boundaryRefusal,
@@ -117,8 +116,6 @@ import { discoverClaudeSkills } from "../Drivers/ClaudeSkills.ts";
 import { recordSessionFingerprint } from "../sessionFingerprint.ts";
 import { buildRuntimeInstructions } from "../RuntimeInstructions.ts";
 import { subagentBoardGuardHook } from "../claudeSubagentBoardGuard.ts";
-import { HISTORY_TREE_SEAT_RULES } from "../../turnless/historyTreeSeats.ts";
-import { historyTreeReady } from "../../turnless/historyTree.ts";
 import { isShuttingDown } from "../../shutdownState.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -396,7 +393,8 @@ export interface ClaudeAdapterLiveOptions {
   readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
   /** Scoped-bucket names the driver's status probe last saw; see `claudeUsageLimits`. */
   readonly scopedLimitNames?: Ref.Ref<ClaudeScopedLimitNames>;
-  readonly seatCompactionLimit?: (threadId: ThreadId) => number | undefined;
+  /** Whether this thread's seat pilots Claude Code's experimental Code Mode. */
+  readonly seatCodeMode?: (threadId: ThreadId) => boolean;
   /**
    * Whether a thread is a character (a seat that isn't a one-shot worker), read at its
    * session start. Characters get their own memory folder; others use the shared one.
@@ -2036,7 +2034,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig;
-  const historyTreeRoot = (yield* HostProcessEnvironment).TURNLESS_EXPERIMENT_ROOT;
   const crypto = yield* Crypto.Crypto;
   const claudeEnvironment = yield* makeClaudeProcessEnvironment(
     claudeSettings,
@@ -4979,18 +4976,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         "full-access": "bypassPermissions",
       };
       const permissionMode = runtimeModeToPermission[input.runtimeMode];
-      const pilotLimit = options?.seatCompactionLimit?.(threadId);
-      const accountLimit = claudeSettings.autoCompactWindow
-        ? Number(claudeSettings.autoCompactWindow)
-        : undefined;
-      const autoCompactWindow = pilotLimit ?? accountLimit;
       const settings = {
         ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
         ...(fastMode ? { fastMode: true } : {}),
         ...(ultracode ? { ultracode: true } : {}),
-        ...(autoCompactWindow ? { autoCompactWindow } : {}),
         ...(memoryDirectory ? { autoMemoryDirectory: memoryDirectory } : {}),
         ...(chatWithoutMemory ? { autoMemoryEnabled: false } : {}),
+        // An app-started Claude Code takes Code Mode only from these flag settings.
+        ...(options?.seatCodeMode?.(threadId)
+          ? { env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: "1" } }
+          : {}),
       };
       const mcpSession = McpProviderSession.readMcpProviderSession(input.threadId);
       // The attachments dir grant lets the agent Read/copy pasted images at
@@ -5083,9 +5078,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       const appendedInstructions = buildRuntimeInstructions({
         harness: "Claude Code",
         boardToolsAvailable: Boolean(mcpSession),
-        ...(historyTreeReady(historyTreeRoot, threadId)
-          ? { memoryRules: HISTORY_TREE_SEAT_RULES }
-          : {}),
       });
       const queryOptions: ClaudeQueryOptions = {
         ...(input.cwd ? { cwd: input.cwd } : {}),

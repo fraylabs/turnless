@@ -1,6 +1,6 @@
 // Copyright (c) 2026 BRAIN TRUST PRIVATE LIMITED (Fray)
 // @effect-diagnostics globalFetch:off preferSchemaOverJson:off globalDate:off - Shared native broker request cache outside the Effect runtime.
-import type { TurnlessServiceAvailability } from "@t3tools/contracts";
+import { INTERNAL_TOOLS_INCLUDED, type TurnlessServiceAvailability } from "@t3tools/contracts";
 import {
   advertisedBoatAccount,
   boatAccountPresent,
@@ -47,7 +47,7 @@ function advertisedVaultAccount(
   custody: Custody | undefined,
   recheckMissing = false,
 ): Promise<boolean> {
-  if (!custody) return Promise.resolve(false);
+  if (!custody || !INTERNAL_TOOLS_INCLUDED) return Promise.resolve(false);
   const check = accountChecks.get(custody) ?? { expires: 0, connected: true };
   const start = () => {
     if (check.pending) return check.pending;
@@ -93,7 +93,7 @@ export async function readServiceAvailabilityFor(
       ? refreshBoatAvailability().then(boatAccountPresent)
       : advertisedBoatAccount(),
   ]);
-  return { vaultAvailable, remoteAvailable };
+  return { vaultAvailable, remoteAvailable: INTERNAL_TOOLS_INCLUDED && remoteAvailable };
 }
 
 export const readServiceAvailability = (options?: AvailabilityReadOptions) =>
@@ -112,8 +112,11 @@ export const cachedServiceAvailability = Effect.map(
     const custody = Option.getOrUndefined(config)?.actasCustody;
     const boat = cachedBoatAvailability();
     return {
-      vaultAvailable: custody !== undefined && (accountChecks.get(custody)?.connected ?? true),
-      remoteAvailable: boat === undefined || boatAccountPresent(boat),
+      vaultAvailable:
+        INTERNAL_TOOLS_INCLUDED &&
+        custody !== undefined &&
+        (accountChecks.get(custody)?.connected ?? true),
+      remoteAvailable: INTERNAL_TOOLS_INCLUDED && (boat === undefined || boatAccountPresent(boat)),
     };
   },
 );

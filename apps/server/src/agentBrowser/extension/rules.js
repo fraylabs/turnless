@@ -483,9 +483,8 @@ export function chromeCookie(cookie, host, now = Date.now() / 1000) {
   };
 }
 
-/** Select only when no previous form submission is awaiting a screenshot. */
+/** Run a select and turn a refusal reason into an error. */
 export async function runSelect(entry, perform) {
-  if (entry.submitPending) throw new Error("submit_pending");
   const result = await perform();
   if (result.reason) throw new Error(result.reason);
   return { selected: true };
@@ -498,7 +497,6 @@ export async function runSelectionWith(deps, seat, site, x, y, option) {
       const requireTime = () => { if (Date.now() >= deadline) throw new Error("select_may_have_landed"); };
       const { entry, tab } = await readySite(seat, site);
       requireTime();
-      if (entry.submitPending) throw new Error("submit_pending");
       const aria = await inTab(tab.id, prepareAriaSelection, [x, y, option, matchingScreenshot(entry, tab)]);
       requireTime();
       if (aria.ready) {
@@ -512,7 +510,6 @@ export async function runSelectionWith(deps, seat, site, x, y, option) {
                 const current = await readySite(seat, site);
                 requireTime();
                 if (current.tab.id !== tab.id || current.tab.url !== tab.url) throw new Error("page_changed");
-                if (current.entry.submitPending) throw new Error("submit_pending");
                 const guard = await inTab(tab.id, guardAriaSelection, [aria.nonce, true]);
                 if (!guard.armed) throw new Error(guard.reason || "guard_unarmed");
                 armed = true;
@@ -529,7 +526,7 @@ export async function runSelectionWith(deps, seat, site, x, y, option) {
           if (!result.selected) throw new Error(aria.alreadySelected ? (result.reason || "select_value_unchanged") : "select_observed_unverified");
           return { selected: true };
         } catch (error) {
-          if (ariaDispatched && ["page_changed", "submit_pending"].includes(error?.message)) throw new Error("select_may_have_landed");
+          if (ariaDispatched && error?.message === "page_changed") throw new Error("select_may_have_landed");
           throw error;
         } finally { await inTab(tab.id, discardAriaSelection, [aria.nonce]).catch(() => {}); }
       }
@@ -546,9 +543,8 @@ export async function runTrustedSelectWith(deps, seat, site, x, y, option, deadl
   const requireTime = () => { if (Date.now() >= deadline) throw new Error("select_may_have_landed"); };
   const { entry, tab } = await readySite(seat, site);
   requireTime();
-  if (entry.submitPending) throw new Error("submit_pending");
   const held = await inTab(tab.id, prepareSelection, [x, y, option, matchingScreenshot(entry, tab), setClosed]);
-  if (!held.ready || typeof held.nonce !== "string") throw new Error(held.reason || "select_target_unavailable");
+  if (!held.ready || typeof held.nonce !== "string") throw Object.assign(new Error(held.reason || "select_target_unavailable"), typeof held.detail === "string" ? { detail: held.detail } : {});
   let inputStarted = false, holdStarted = false;
   try {
     requireTime();
@@ -556,7 +552,6 @@ export async function runTrustedSelectWith(deps, seat, site, x, y, option, deadl
       requireTime();
       const current = await readySite(seat, site);
       if (current.tab.id !== tab.id || current.tab.url !== tab.url) throw new Error("page_changed");
-      if (current.entry.submitPending) throw new Error("submit_pending");
       const result = await inTab(tab.id, checkSelectionTarget, [held.nonce, focused, popup, typing]);
       if (!result.ready) throw new Error(result.reason || "select_target_changed");
       requireTime();
@@ -741,7 +736,7 @@ export async function pollKeyScan(attempt, baseline, queueDeadline, now = Date.n
   }
 }
 
-/** The page already received key events, so failures must not invite a retry. */
+/** The page already received key events. */
 export async function clickAfterKey(click) {
   try {
     const result = await click();
@@ -812,7 +807,7 @@ export async function guardedTrustedClickWith(deps, seat, site, x, y, button, ke
   // A native context menu cannot be inspected and a middle click can open a
   // background tab; do not pretend either happened through synthetic events.
   if (button !== "left") throw new Error("target_button_unsupported");
-  let result = await inTab(tab.id, clickAt, [x, y, button, !entry.submitPending, entry.allow, true, keyboard, false, false, entry.lastScreenshot?.tabId === tab.id ? entry.lastScreenshot : null]);
+  let result = await inTab(tab.id, clickAt, [x, y, button, entry.allow, true, keyboard, false, false, entry.lastScreenshot?.tabId === tab.id ? entry.lastScreenshot : null]);
   let frameId;
   let frameSrc;
   // A challenge frame nested one level inside an allowed frame (#31), itself allowed or a provider the site lists.
@@ -827,7 +822,7 @@ export async function guardedTrustedClickWith(deps, seat, site, x, y, button, ke
     const pick = await pickFrameAt(deps, tab.id, frames, result.frame, entry.allow);
     if (pick.frameId === undefined) throw framePickError("inside_frame", pick);
     frameId = pick.frameId;
-    result = await inTab(tab.id, clickAt, [result.frame.x, result.frame.y, button, !entry.submitPending, entry.allow, true], frameId);
+    result = await inTab(tab.id, clickAt, [result.frame.x, result.frame.y, button, entry.allow, true], frameId);
     if (result.reason === "challenge_frame") {
       nestedSrc = result.frame.src;
       nestedIndex = result.frame.frameIndex;
@@ -835,7 +830,7 @@ export async function guardedTrustedClickWith(deps, seat, site, x, y, button, ke
       if (nestedPick.frameId === undefined) throw framePickError("inside_frame", nestedPick);
       nestedId = nestedPick.frameId;
       // No deeper: a frame inside the nested one is refused.
-      result = await inTab(tab.id, clickAt, [result.frame.x, result.frame.y, button, !entry.submitPending, [], true], nestedId);
+      result = await inTab(tab.id, clickAt, [result.frame.x, result.frame.y, button, [], true], nestedId);
     }
   }
   if (result.reason === "picker_field_focused") return {clicked: true, submitted: false, target: result.focused === "select" ? "select (focused and closed for browser_select or browser_secret_fill; dropdown not opened)" : "input (focused for browser_type; picker not opened)"};
@@ -859,19 +854,18 @@ export async function guardedTrustedClickWith(deps, seat, site, x, y, button, ke
     }
     if (top.reason) throw Object.assign(new Error(top.reason), top.cover || top.detail ? { detail: top.cover || top.detail } : {});
     if (frameId === undefined) {
-      finalResult = await inTab(tab.id, clickAt, [top.x, top.y, button, !current.entry.submitPending, current.entry.allow, true, keyboard, true]);
+      finalResult = await inTab(tab.id, clickAt, [top.x, top.y, button, current.entry.allow, true, keyboard, true]);
       if (finalResult.reason) throw new Error(finalResult.reason);
       guarded = true;
       const guard = await inTab(tab.id, guardPreparedInput, [true]);
       if (!guard.armed) throw new Error(guard.reason || "guard_unarmed");
-      if (finalResult.submits) await updateEntry(seat, site, current => (current.submitPending = true));
       requireTime();
       if (observeDispatch) await observeDispatch(tab.id, top.x, top.y, true);
       requireTime();
       return {x: top.x, y: top.y};
     }
     const frames = await chrome.webNavigation.getAllFrames({tabId: tab.id}).catch(() => []);
-    const outer = await inTab(tab.id, clickAt, [top.x, top.y, button, !current.entry.submitPending, current.entry.allow, true, keyboard, true]);
+    const outer = await inTab(tab.id, clickAt, [top.x, top.y, button, current.entry.allow, true, keyboard, true]);
     if (outer.reason !== "challenge_frame" || outer.frame.src !== frameSrc || outer.frame.frameIndex !== frameIndex) throw new Error("page_changed");
     if ((await pickFrameAt(deps, tab.id, frames, outer.frame, current.entry.allow)).frameId !== frameId) throw new Error("page_changed");
     guarded = true;
@@ -883,14 +877,14 @@ export async function guardedTrustedClickWith(deps, seat, site, x, y, button, ke
     if (inner.reason) throw Object.assign(new Error(inner.reason), inner.cover || inner.detail ? { detail: inner.cover || inner.detail } : {});
     let dispatchX = top.frameOffsetX + inner.x, dispatchY = top.frameOffsetY + inner.y;
     if (nestedId === undefined) {
-      finalResult = await inTab(tab.id, clickAt, [inner.x, inner.y, button, !current.entry.submitPending, [], true, false, true], frameId);
+      finalResult = await inTab(tab.id, clickAt, [inner.x, inner.y, button, [], true, false, true], frameId);
       if (finalResult.reason) throw new Error(finalResult.reason);
       guardedFrames.push(frameId);
       const frameGuard = await inTab(tab.id, guardPreparedInput, [true], frameId);
       if (!frameGuard.armed) throw new Error(frameGuard.reason || "guard_unarmed");
     } else {
       // The same checks one level down: the same nested frame, its src unchanged, offsets added (#31).
-      const middle = await inTab(tab.id, clickAt, [inner.x, inner.y, button, !current.entry.submitPending, current.entry.allow, true, false, true], frameId);
+      const middle = await inTab(tab.id, clickAt, [inner.x, inner.y, button, current.entry.allow, true, false, true], frameId);
       if (middle.reason !== "challenge_frame" || middle.frame.src !== nestedSrc || middle.frame.frameIndex !== nestedIndex) throw new Error("page_changed");
       if ((await pickFrameAt(deps, tab.id, frames, middle.frame, current.entry.allow, frameId)).frameId !== nestedId) throw new Error("page_changed");
       if (!Number.isFinite(inner.frameOffsetX) || !Number.isFinite(inner.frameOffsetY)) throw new Error("page_changed");
@@ -901,7 +895,7 @@ export async function guardedTrustedClickWith(deps, seat, site, x, y, button, ke
       if (!nestedStable.stable) throw new Error(nestedStable.reason || "layout_unstable");
       const nested = await inTab(tab.id, resolvePreparedClick, [null], nestedId);
       if (nested.reason) throw Object.assign(new Error(nested.reason), nested.cover || nested.detail ? { detail: nested.cover || nested.detail } : {});
-      finalResult = await inTab(tab.id, clickAt, [nested.x, nested.y, button, !current.entry.submitPending, [], true, false, true], nestedId);
+      finalResult = await inTab(tab.id, clickAt, [nested.x, nested.y, button, [], true, false, true], nestedId);
       if (finalResult.reason) throw new Error(finalResult.reason);
       guardedFrames.push(nestedId);
       const nestedGuard = await inTab(tab.id, guardPreparedInput, [true], nestedId);
@@ -909,7 +903,6 @@ export async function guardedTrustedClickWith(deps, seat, site, x, y, button, ke
       dispatchX = top.frameOffsetX + inner.frameOffsetX + nested.x;
       dispatchY = top.frameOffsetY + inner.frameOffsetY + nested.y;
     }
-    if (finalResult.submits) await updateEntry(seat, site, current => (current.submitPending = true));
     requireTime();
     if (observeDispatch) await observeDispatch(tab.id, dispatchX, dispatchY, true);
     requireTime();

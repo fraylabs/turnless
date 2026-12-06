@@ -71,9 +71,6 @@ export function createTurnlessHumanEnvironmentAtoms<R, E>(
       label: "environment-data:turnless-human:reply",
       tag: WS_METHODS.turnlessHumanReply,
     }),
-    meetingList: createEnvironmentRpcCommand(runtime, { label: "environment-data:turnless-meeting:list", tag: WS_METHODS.turnlessMeetingList }),
-    meetingTranscript: createEnvironmentRpcCommand(runtime, { label: "environment-data:turnless-meeting:transcript", tag: WS_METHODS.turnlessMeetingTranscript }),
-    meetingMutate: createEnvironmentRpcCommand(runtime, { label: "environment-data:turnless-meeting:mutate", tag: WS_METHODS.turnlessMeetingMutate }),
     issueList: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:turnless-issue:list",
       tag: WS_METHODS.turnlessIssueList,

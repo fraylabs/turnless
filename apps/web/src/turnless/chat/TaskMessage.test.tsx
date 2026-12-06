@@ -25,7 +25,13 @@ describe("parseTurnlessTaskMessage", () => {
     expect(parsed.body).toContain("Make one Inbox");
     expect(parsed.body).toContain("Step 2: wire the Dock badge.");
     expect(parsed.body).not.toMatch(/task\.dispose|expectedVersion/);
-    expect(parsed.details.join("\n")).toContain("task.dispose(id=brief-123, expectedVersion=4)");
+    expect(parsed.details.join("\n")).toContain("End with task.dispose(id=brief-123)");
+  });
+  it("sets the issues-only ending aside too", () => {
+    const parsed = parseTurnlessTaskMessage(wake("assigned", { finishes: true }))!;
+    expect(parsed.body).toContain("Step 2: wire the Dock badge.");
+    expect(parsed.body).not.toMatch(/this work is finished/);
+    expect(parsed.details.join("\n")).toContain("When your turn ends, this work is finished.");
   });
   it("keeps answers and child results visible on a resume", () => {
     const parsed = parseTurnlessTaskMessage(

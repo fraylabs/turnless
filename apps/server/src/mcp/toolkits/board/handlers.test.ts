@@ -175,78 +175,6 @@ function fixture() {
 }
 
 it.layer(NodeServices.layer)("project Board MCP handlers", (it) => {
-  it.effect("refuses history view and zoom through registration when the seat is not enabled", () =>
-    Effect.gen(function* () {
-      const f = fixture();
-      try {
-        const enabledSeat = ThreadId.make("f0000007-0000-8000-b000-000000000007");
-        const query = {
-          getArchivedShellSnapshot: () => Effect.succeed({ ...snapshot, threads: [] }),
-          getShellSnapshot: () => Effect.succeed({ ...snapshot, threads: [...snapshot.threads, { ...source, id: enabledSeat }] }),
-          getThreadDetailSnapshot: () => Effect.succeed(Option.none()),
-        } as unknown as ProjectionSnapshotQuery["Service"];
-        const settings = { getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS) } as unknown as ServerSettings.ServerSettingsService["Service"];
-        const board = yield* ProjectBoardService.pipe(Effect.provide(
-          ProjectBoardServiceModule.layer.pipe(Layer.provideMerge(Layer.mergeAll(
-            NodeSqliteClient.layerMemory(),
-            Layer.succeed(HostProcessEnvironment, { TURNLESS_EXPERIMENT_ROOT: f.root }),
-            Layer.succeed(ProjectionSnapshotQuery, query),
-            Layer.succeed(ServerSettings.ServerSettingsService, settings),
-          ))),
-        ));
-        const layer = ProjectBoardToolkitRegistrationLive.pipe(
-          Layer.provideMerge(modelDependencies),
-          Layer.provideMerge(McpServer.McpServer.layer),
-          Layer.provideMerge(Layer.succeed(ProjectionSnapshotQuery, query)),
-          Layer.provideMerge(Layer.succeed(ProjectBoardService, board)),
-          Layer.provideMerge(Layer.succeed(ServerSettings.ServerSettingsService, settings)),
-          Layer.provideMerge(NodeServices.layer),
-        );
-        yield* Effect.scoped(Effect.gen(function* () {
-          const server = yield* McpServer.McpServer;
-          for (const configured of [false, true]) {
-            if (configured) NodeFS.writeFileSync(NodePath.join(f.root, "history-tree-seats.json"), '["f0000007-0000-8000-b000-000000000007"]');
-            for (const request of [{ command: "history.view" }, { command: "history.zoom", id: 0, n: 1 }]) {
-              const result = yield* server.callTool({ name: "turnless", arguments: { request } }).pipe(
-                Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(sourceThreadId)),
-                Effect.provideService(McpSchema.McpServerClient, client),
-              );
-              expect(result.isError).toBe(true);
-              expect(result.content).toMatchObject([{ type: "text", text: expect.stringContaining("not enabled for this seat") }]);
-            }
-          }
-          const enabled = yield* server.callTool({ name: "turnless", arguments: { request: { command: "history.view" } } }).pipe(
-            Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(enabledSeat)),
-            Effect.provideService(McpSchema.McpServerClient, client),
-          );
-          expect(enabled.isError).toBe(true);
-          expect(enabled.content).toMatchObject([{ type: "text", text: expect.stringContaining("still being summarized") }]);
-          const treeDir = NodePath.join(f.root, "history-tree");
-          NodeFS.mkdirSync(treeDir, { recursive: true });
-          NodeFS.writeFileSync(NodePath.join(treeDir, `${enabledSeat}.v2.json`), '{"version":2,"leaves":[{"src":"m:fixture","at":"2026-11-01T00:00:00Z","kind":"agent"}],"view":{"parts":[[0,0]],"batch":false},"seen":{"parts":[[0,0]],"batch":false}}');
-          NodeFS.writeFileSync(NodePath.join(treeDir, `${enabledSeat}.v3.lines.jsonl`), '{"l":0,"i":0,"text":"agent: ready"}\n');
-          const ready = yield* server.callTool({ name: "turnless", arguments: { request: { command: "history.view" } } }).pipe(
-            Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(enabledSeat)),
-            Effect.provideService(McpSchema.McpServerClient, client),
-          );
-          expect(ready.isError).toBe(false);
-          NodeFS.writeFileSync(NodePath.join(treeDir, `${enabledSeat}.v2.json`), '{"version":2,"leaves":[{"src":"m:old","at":"2026-11-01T00:00:00Z","kind":"agent"},{"src":"m:two","at":"2026-11-03T00:00:00Z","kind":"agent"},{"src":"m:one","at":"2026-11-04T00:00:00Z","kind":"agent"}],"view":{"parts":[[0,0],[0,1],[0,2]],"batch":false},"seen":{"parts":[],"batch":false}}');
-          NodeFS.writeFileSync(NodePath.join(treeDir, `${enabledSeat}.v3.lines.jsonl`), '{"l":0,"i":1,"text":"agent: yesterday"}\n{"l":0,"i":2,"text":"agent: today"}\n');
-          const partial = yield* server.callTool({ name: "turnless", arguments: { request: { command: "history.view" } } }).pipe(
-            Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(enabledSeat)),
-            Effect.provideService(McpSchema.McpServerClient, client),
-          );
-          expect(partial.isError).toBe(false);
-          expect(partial.content).toMatchObject([{ type: "text", text: expect.stringContaining("Older history before message 1") }]);
-          const oldZoom = yield* server.callTool({ name: "turnless", arguments: { request: { command: "history.zoom", id: 0, n: 1 } } }).pipe(
-            Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(enabledSeat)),
-            Effect.provideService(McpSchema.McpServerClient, client),
-          );
-          expect(oldZoom.isError).toBe(true);
-        }).pipe(Effect.provide(layer)));
-      } finally { NodeFS.rmSync(f.root, { recursive: true, force: true }); }
-    }),
-  );
   it.effect("refuses an agent.run thread's people, work and agent commands on Codex and Claude", () =>
     Effect.gen(function* () {
       const f = fixture();
@@ -271,8 +199,6 @@ it.layer(NodeServices.layer)("project Board MCP handlers", (it) => {
         const requests = [
           { command: "message", to: targetThreadId, body: "Hello." },
           { command: "announce", key: "run-announce", body: "Hello." },
-          { command: "meeting.start", title: "Sync", members: [targetThreadId] },
-          { command: "meeting.say", meeting: "meeting-1", body: "Hello." },
           { command: "todo.create", key: "run-todo", id: "todo-1", title: "Pick", ask: "Pick one." },
           { command: "task.answer", key: "run-answer", id: "task-1", expectedVersion: 1, questionId: "q-1", answer: "Yes." },
           { command: "task.dispose", id: "task-1" },

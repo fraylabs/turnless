@@ -10,7 +10,7 @@ import { useHumanFeed } from "./HumanFeed";
 import { useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { AddSecretButton } from "./AddSecretPage";
-import { REMOTE_ACCOUNT_REQUIRED } from "@t3tools/contracts";
+import { INTERNAL_TOOLS_INCLUDED, REMOTE_ACCOUNT_REQUIRED } from "@t3tools/contracts";
 
 function InboxRoute({ openSecret, now }: { readonly openSecret: boolean; readonly now: number }) {
   const { data: availability } = useTurnlessServiceAvailability();
@@ -19,11 +19,13 @@ function InboxRoute({ openSecret, now }: { readonly openSecret: boolean; readonl
       title="Inbox"
       header={
         <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">
-          <AddSecretButton
-            initiallyOpen={openSecret}
-            vaultAvailable={availability?.vaultAvailable}
-          />
-          {availability?.remoteAvailable === false ? (
+          {INTERNAL_TOOLS_INCLUDED ? (
+            <AddSecretButton
+              initiallyOpen={openSecret}
+              vaultAvailable={availability?.vaultAvailable}
+            />
+          ) : null}
+          {INTERNAL_TOOLS_INCLUDED && availability?.remoteAvailable === false ? (
             <span className="text-xs text-muted-foreground">{REMOTE_ACCOUNT_REQUIRED}</span>
           ) : null}
         </div>

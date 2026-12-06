@@ -165,6 +165,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, ServerSettings.layerTest()))("first 
       expect(f.projects).toHaveLength(1);
       expect(f.threads).toHaveLength(1);
       expect(f.threads[0]?.runtimeMode).toBe("approval-required");
+      const starter = Path.join(f.projects[0]!.workspaceRoot, ".turnless");
+      expect(FS.readFileSync(Path.join(starter, "models"), "utf8")).toMatch(
+        /^main +fixture\/fixture-model$/m,
+      );
+      expect(FS.existsSync(Path.join(starter, "skills", "goal-to-delivery", "SKILL.md"))).toBe(true);
       const store = openExistingBoardStore({
         path: Path.join(f.root, "boards", "turnless-first-project.sqlite"),
         readOnly: true,

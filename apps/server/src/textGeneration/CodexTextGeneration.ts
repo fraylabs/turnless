@@ -20,9 +20,11 @@ import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { expandHomePath } from "../pathExpansion.ts";
 import { codexExecLaunchArgs, resolveCodexLaunchArgs } from "../provider/Layers/codexLaunchArgs.ts";
+import { makeCodexCameraSession } from "./CodexCameraSession.ts";
 import * as TextGeneration from "./TextGeneration.ts";
 import {
   buildBranchNamePrompt,
+  buildCameraAnswerPrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
   buildThreadTitlePrompt,
@@ -508,6 +510,43 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     },
   );
 
+  // Camera answers do not go through the one-shot command above: its start-up and
+  // shutdown cost far more than the answer. They share one session that stays open.
+  const cameraSession = yield* makeCodexCameraSession({
+    binaryPath: codexConfig.binaryPath || "codex",
+    homePath: codexConfig.homePath,
+    environment: resolvedEnvironment,
+  });
+  const cameraAnswerPrompt = buildCameraAnswerPrompt();
+  const decodeCameraAnswer = Schema.decodeEffect(
+    Schema.fromJsonString(cameraAnswerPrompt.outputSchema),
+  );
+
+  const generateCameraAnswer = Effect.fn("CodexTextGeneration.generateCameraAnswer")(function* (
+    input: TextGeneration.CameraAnswerGenerationInput,
+  ) {
+    const text = yield* cameraSession.answer({
+      imagePath: input.imagePath,
+      model: input.modelSelection.model,
+      effort:
+        getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort") ??
+        DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
+      prompt: cameraAnswerPrompt.prompt,
+      outputSchema: toJsonSchemaObject(cameraAnswerPrompt.outputSchema),
+    });
+    const generated = yield* decodeCameraAnswer(text).pipe(
+      Effect.mapError(
+        (cause) =>
+          new TextGenerationError({
+            operation: "generateCameraAnswer",
+            detail: "Codex returned invalid structured output.",
+            cause,
+          }),
+      ),
+    );
+    return { answer: generated.answer.trim() };
+  });
+
   return {
     generateCoordinatorDecision: (input: { prompt: string; modelSelection: ModelSelection }) =>
       Effect.scoped(generateCoordinatorDecision(input)),
@@ -515,5 +554,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
+    generateCameraAnswer,
+    prepareCameraAnswer: (input: TextGeneration.CameraAnswerPrepareInput) =>
+      cameraSession.prepare(input.modelSelection.model),
   } satisfies TextGeneration.TextGeneration["Service"];
 });

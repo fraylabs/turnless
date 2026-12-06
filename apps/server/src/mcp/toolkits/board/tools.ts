@@ -1,4 +1,3 @@
-import { workflowStepKinds } from "../../../../../../turnless/modules/coordination/workflow-steps.mjs";
 import {
   TurnlessHandoffInput,
   BOARD_BODY_MAX_CHARS,
@@ -17,7 +16,7 @@ import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/unstable/ai";
 
 import { PERSON_RESULT_GUIDANCE } from "../../../skills/humanCommunication.ts";
-import { HELP_GROUPS } from "../../../skills/turnlessHelp.ts";
+import { HELP_GROUPS, VISIBLE_HELP_GROUPS } from "../../../skills/turnlessHelp.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { TaskDelivery } from "../../../coordination/TaskDeliveryService.ts";
 import { ProjectBoardFailure, ProjectBoardService } from "../../ProjectBoardService.ts";
@@ -46,22 +45,7 @@ const Title = TrimmedNonEmptyString.check(Schema.isMaxLength(PROJECT_BOARD_TITLE
 const Body = TrimmedNonEmptyString.check(Schema.isMaxLength(PROJECT_BOARD_BODY_MAX_CHARS));
 /** An issue number (12), "#12", or its full id. */
 const IssueRef = Schema.Union([Schema.Int, TrimmedNonEmptyString.check(Schema.isMaxLength(200))]);
-// An outcome by number or id, like an issue.
-const WorkflowPin = Schema.Struct({
-  name: TrimmedNonEmptyString,
-  version: Schema.Int,
-});
-const WorkflowRepository = Schema.Struct({
-  slug: TrimmedNonEmptyString,
-  id: TrimmedNonEmptyString,
-});
-const OutcomeRef = IssueRef;
 const ItemText = TrimmedNonEmptyString.check(Schema.isMaxLength(4000));
-// A named, versioned way of working an item, e.g. {name:"review-release", version:"3"}.
-const ItemMethod = Schema.Struct({
-  name: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
-  version: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
-});
 // A versioned skill's name, e.g. "fix-bug"; agent.run and skills.read also take a library copy id.
 const SkillName = TrimmedNonEmptyString.check(
   Schema.isMaxLength(127),
@@ -161,9 +145,9 @@ export const TURNLESS_TOOL_DESCRIPTION =
   'Turnless coordination for this company (not a shell command). Call {request:{command:"<name>", ...fields}}; identity and project come from your thread. Frequent commands (? = optional):\n' +
   TURNLESS_FREQUENT_SIGNATURES.join("\n") +
   '\nEverything else: {request:{command:"help"}} lists the groups (' +
-  HELP_GROUPS.join(", ") +
+  VISIBLE_HELP_GROUPS.join(", ") +
   '); {request:{command:"help",group:"<name>"}} gives a group\'s commands, fields and rules. Help is the current list even if this definition is older; a refused call names the wrong field. ' +
-  "to is a seat ID or alias from roster.list, a list, team or everyone. End each assigned turn with task.dispose: done + result, working + then, or waiting + waitingOn {person|job|tasks|outside} + then. summary is one plain sentence without IDs. " +
+  "to is a seat ID or alias from roster.list, a list, team or everyone. End each assigned turn with task.dispose: done + result, working + then, or waiting + waitingOn {person|job|tasks|outside} + then; where help lists no task.dispose, work runs as issues and a turn's work finishes when it ends. summary is one plain sentence without IDs. " +
   PERSON_RESULT_GUIDANCE;
 
 export const TurnlessTool = Tool.make("turnless", {
@@ -243,12 +227,6 @@ export const TurnlessTool = Tool.make("turnless", {
         custodyOwner: Schema.NullOr(ThreadId),
       }).annotate({ parseOptions: { onExcessProperty: "error" } }),
       ActAsManagementRequestSchema,
-      Schema.Struct({ command: Schema.Literal("history.view") }),
-      Schema.Struct({
-        command: Schema.Literal("history.zoom"),
-        id: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-        n: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
-      }),
       Schema.Struct({
         command: Schema.Literal("history.search"),
         query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1000))),
@@ -546,19 +524,6 @@ export const TurnlessTool = Tool.make("turnless", {
         preview: Schema.optionalKey(Schema.Boolean),
       }),
       Schema.Struct({
-        command: Schema.Literal("project.create"),
-        key: IdempotencyKey,
-        title: Title,
-        path: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
-        scratch: Schema.optionalKey(Schema.Boolean),
-      }),
-      Schema.Struct({
-        command: Schema.Literal("project.scratch"),
-        key: IdempotencyKey,
-        projectId: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
-        scratch: Schema.Boolean,
-      }),
-      Schema.Struct({
         command: Schema.Literal("agent.interrupt"),
         key: IdempotencyKey,
         threadId: ThreadId,
@@ -629,124 +594,6 @@ export const TurnlessTool = Tool.make("turnless", {
         at: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
       }),
       Schema.Struct({
-        command: Schema.Literal("meeting.start"),
-        key: Schema.optionalKey(IdempotencyKey),
-        title: Title,
-        members: Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(49)),
-        body: Schema.optionalKey(Body),
-      }),
-      Schema.Struct({
-        command: Schema.Literal("meeting.say"),
-        key: Schema.optionalKey(IdempotencyKey),
-        meeting: TrimmedNonEmptyString,
-        body: Body,
-        replyTo: Schema.optionalKey(BoardMessageId),
-      }),
-      Schema.Struct({ command: Schema.Literal("meeting.read"), meeting: TrimmedNonEmptyString }),
-      Schema.Struct({ command: Schema.Literal("meeting.close"), meeting: TrimmedNonEmptyString }),
-      Schema.Struct({ command: Schema.Literal("workflow.list") }),
-      Schema.Struct({
-        command: Schema.Literal("workflow.read"),
-        name: TrimmedNonEmptyString,
-        version: Schema.optionalKey(Schema.Int),
-      }),
-      Schema.Struct({
-        command: Schema.Literal("workflow.propose"),
-        key: IdempotencyKey,
-        name: TrimmedNonEmptyString,
-        change: Schema.Struct({
-          github: Schema.Struct({
-            seat: ThreadId,
-            login: TrimmedNonEmptyString,
-            vaultPath: TrimmedNonEmptyString,
-            techLead: TrimmedNonEmptyString,
-            reviewer: TrimmedNonEmptyString,
-            reviewBot: TrimmedNonEmptyString,
-          }),
-          steps: Schema.Array(
-            Schema.Struct({
-              name: TrimmedNonEmptyString,
-              kind: Schema.Literals(workflowStepKinds),
-              waitsOn: TrimmedNonEmptyString,
-              movesWhen: TrimmedNonEmptyString,
-            }),
-          ).check(Schema.isMinLength(1)),
-        }),
-        reason: TrimmedNonEmptyString,
-      }),
-      Schema.Struct({
-        command: Schema.Literal("issue.draft"),
-        key: IdempotencyKey,
-        workflow: WorkflowPin,
-        owner: ThreadId,
-        title: Title,
-        body: Body,
-        wanted: Schema.optionalKey(ItemText),
-        doneMeans: Schema.optionalKey(ItemText),
-        repository: WorkflowRepository,
-        headRepository: Schema.optionalKey(WorkflowRepository),
-        headRef: TrimmedNonEmptyString,
-      }),
-      Schema.Struct({ command: Schema.Literal("issue.readDraft"), draft: TrimmedNonEmptyString }),
-      Schema.Struct({
-        command: Schema.Literal("issue.editDraft"),
-        key: IdempotencyKey,
-        draft: TrimmedNonEmptyString,
-        version: Schema.Int,
-        title: Schema.optionalKey(Title),
-        body: Schema.optionalKey(Body),
-        wanted: Schema.optionalKey(Schema.NullOr(ItemText)),
-        doneMeans: Schema.optionalKey(Schema.NullOr(ItemText)),
-        repository: Schema.optionalKey(WorkflowRepository),
-        headRepository: Schema.optionalKey(WorkflowRepository),
-        headRef: Schema.optionalKey(TrimmedNonEmptyString),
-      }),
-      Schema.Struct({
-        command: Schema.Literal("issue.dropDraft"),
-        draft: TrimmedNonEmptyString,
-        version: Schema.Int,
-      }),
-      Schema.Struct({
-        command: Schema.Literal("issue.publishDraft"),
-        key: IdempotencyKey,
-        draft: TrimmedNonEmptyString,
-      }),
-      Schema.Struct({
-        command: Schema.Literal("step.source"),
-        key: IdempotencyKey,
-        issue: IssueRef,
-        url: TrimmedNonEmptyString,
-      }),
-      Schema.Struct({
-        command: Schema.Literal("step.handIn"),
-        key: IdempotencyKey,
-        issue: IssueRef,
-        proof: Schema.Union([
-          Body,
-          Schema.Struct({ title: Title, body: Body, head: TrimmedNonEmptyString }),
-        ]),
-      }),
-      Schema.Struct({
-        command: Schema.Literal("pr.read"),
-        key: IdempotencyKey,
-        issue: IssueRef,
-      }),
-      Schema.Struct({
-        command: Schema.Literal("pr.open"),
-        key: IdempotencyKey,
-        issue: IssueRef,
-      }),
-      Schema.Struct({
-        command: Schema.Literal("pr.requestReviewer"),
-        key: IdempotencyKey,
-        issue: IssueRef,
-      }),
-      Schema.Struct({
-        command: Schema.Literal("pr.merge"),
-        key: IdempotencyKey,
-        issue: IssueRef,
-      }),
-      Schema.Struct({
         command: Schema.Literal("issue.open"),
         key: IdempotencyKey,
         title: Title,
@@ -754,9 +601,6 @@ export const TurnlessTool = Tool.make("turnless", {
         owner: Schema.optionalKey(ThreadId),
         wanted: Schema.optionalKey(ItemText),
         doneMeans: Schema.optionalKey(ItemText),
-        outcome: Schema.optionalKey(OutcomeRef),
-        method: Schema.optionalKey(ItemMethod),
-        workflow: Schema.optionalKey(WorkflowPin),
       }),
       Schema.Struct({
         command: Schema.Literal("issue.update"),
@@ -765,9 +609,6 @@ export const TurnlessTool = Tool.make("turnless", {
         title: Schema.optionalKey(Title),
         wanted: Schema.optionalKey(Schema.NullOr(ItemText)),
         doneMeans: Schema.optionalKey(Schema.NullOr(ItemText)),
-        outcome: Schema.optionalKey(Schema.NullOr(OutcomeRef)),
-        method: Schema.optionalKey(Schema.NullOr(ItemMethod)),
-        workflow: Schema.optionalKey(WorkflowPin),
       }),
       Schema.Struct({
         command: Schema.Literal("issue.comment"),
@@ -803,31 +644,16 @@ export const TurnlessTool = Tool.make("turnless", {
         search: Schema.optionalKey(TrimmedNonEmptyString),
         owner: Schema.optionalKey(ThreadId),
         limit: Schema.optionalKey(Schema.Int),
-        // An outcome's items, or "none" for items under no outcome.
-        outcome: Schema.optionalKey(OutcomeRef),
       }),
       Schema.Struct({ command: Schema.Literal("issue.read"), issue: IssueRef }),
+      // The project's .turnless folder: plan shows what apply would change, apply makes
+      // Turnless match it, run starts one workflow.
+      Schema.Struct({ command: Schema.Literal("folder.plan") }),
+      Schema.Struct({ command: Schema.Literal("folder.apply") }),
       Schema.Struct({
-        command: Schema.Literal("outcome.create"),
-        key: IdempotencyKey,
-        title: Title,
-        measure: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
-        owner: Schema.optionalKey(ThreadId),
-      }),
-      Schema.Struct({
-        command: Schema.Literal("outcome.update"),
-        key: IdempotencyKey,
-        outcome: OutcomeRef,
-        title: Schema.optionalKey(Title),
-        measure: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2000))),
-        owner: Schema.optionalKey(ThreadId),
-        state: Schema.optionalKey(Schema.Literals(["active", "achieved", "dropped"])),
-      }),
-      Schema.Struct({
-        command: Schema.Literal("outcome.list"),
-        state: Schema.optionalKey(Schema.Literals(["active", "achieved", "dropped", "all"])),
-      }),
-      Schema.Struct({ command: Schema.Literal("outcome.get"), outcome: OutcomeRef }),
+        command: Schema.Literal("folder.run"),
+        workflow: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/)),
+      }).annotate({ parseOptions: { onExcessProperty: "error" } }),
       Schema.Struct({
         command: Schema.Literal("skills.create"),
         key: IdempotencyKey,

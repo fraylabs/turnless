@@ -1,6 +1,4 @@
-import type { AdvertisedEndpoint, DesktopBridge, DesktopWslState } from "@t3tools/contracts";
-
-type WslEnableBridge = Pick<DesktopBridge, "setWslBackendEnabled" | "setWslDistro" | "setWslOnly">;
+import type { AdvertisedEndpoint } from "@t3tools/contracts";
 
 /**
  * A QR code encoding a loopback URL makes the scanning device dial itself, so
@@ -9,14 +7,6 @@ type WslEnableBridge = Pick<DesktopBridge, "setWslBackendEnabled" | "setWslDistr
  */
 export function isQrShareableEndpoint(endpoint: AdvertisedEndpoint): boolean {
   return endpoint.status !== "unavailable" && endpoint.reachability !== "loopback";
-}
-
-export function isWslSettingsRowVisible(input: {
-  readonly state: DesktopWslState | null;
-  readonly error: string | null;
-}): boolean {
-  const { state, error } = input;
-  return state ? state.available || state.enabled || state.wslOnly : error !== null;
 }
 
 export type QrEndpointOption = {
@@ -53,28 +43,43 @@ export function selectQrEndpointOption<T extends QrEndpointOption>(
   );
 }
 
-export async function applyWslEnableSelection(input: {
-  readonly bridge: WslEnableBridge;
-  readonly mode: "both" | "wsl-only";
-  readonly nextDistro: string | null;
-  readonly persistedDistro: string | null;
-}): Promise<DesktopWslState> {
-  const { bridge, mode, nextDistro, persistedDistro } = input;
-
-  // Stage every preference before enabling. The desktop only relaunches for
-  // mode/distro changes while WSL is active, so the final enable observes the
-  // complete selection and is the only call that may relaunch.
-  await bridge.setWslOnly(mode === "wsl-only");
-  if (persistedDistro !== nextDistro) {
-    await bridge.setWslDistro(nextDistro);
-  }
-  return await bridge.setWslBackendEnabled(true);
-}
-
 /** The link "Pair your phone" shows as a QR: null when this address has no shareable URL (loopback). */
 export function pairYourPhoneQrUrl(input: {
   readonly url: string | null;
   readonly qrShareable: boolean;
 }): string | null {
   return input.url !== null && input.qrShareable ? input.url : null;
+}
+
+/**
+ * Turnless: a phone finds its Mac through the account, so the Mac app offers no pairing link, QR
+ * code or address. Opening this Mac to the local network only ever served those links, so its
+ * switch shows only while it is still on, to turn it off.
+ */
+export function connectionsPairingView(input: {
+  readonly turnlessBuild: boolean;
+  readonly networkAccessible: boolean;
+}): {
+  readonly pairYourPhone: boolean;
+  readonly createLink: boolean;
+  readonly pairingLinks: boolean;
+  readonly remoteLink: boolean;
+  readonly networkAccess: "full" | "turn-off" | "hidden";
+} {
+  if (!input.turnlessBuild) {
+    return {
+      pairYourPhone: true,
+      createLink: true,
+      pairingLinks: true,
+      remoteLink: true,
+      networkAccess: "full",
+    };
+  }
+  return {
+    pairYourPhone: false,
+    createLink: false,
+    pairingLinks: false,
+    remoteLink: false,
+    networkAccess: input.networkAccessible ? "turn-off" : "hidden",
+  };
 }

@@ -177,7 +177,7 @@ function CompanyOutcomes({
 
 type WorkItems = ReturnType<typeof useWorkItems>;
 
-/** Open items from the company's Boards, re-read every 10 s like Meetings. */
+/** Open items from the company's Boards, re-read every 10 s. */
 function useWorkItems(
   environmentId: EnvironmentId,
   projectIds: ReadonlyArray<string>,

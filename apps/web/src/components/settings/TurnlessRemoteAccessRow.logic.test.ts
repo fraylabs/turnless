@@ -16,8 +16,19 @@ describe("remoteAccessDescription", () => {
   });
 
   it("keeps the plain explanation when off for no reason, and the failure reason when failed", () => {
-    expect(remoteAccessDescription(status("off", null))).toMatch(/^Lets your paired iPhone/);
+    expect(remoteAccessDescription(status("off", null))).toMatch(
+      /^Sign in on your iPhone with the same account/,
+    );
     expect(remoteAccessDescription(status("failed", null))).toBe("Couldn't start.");
     expect(remoteAccessDescription(status("failed", "Relay refused."))).toBe("Relay refused.");
+  });
+
+  it("says what a starting Mac is waiting on, such as a plan on its account", () => {
+    expect(remoteAccessDescription(status("starting", null))).toBe(
+      "Setting up this Mac's private address…",
+    );
+    expect(remoteAccessDescription(status("starting", "Needs Turnless Mobile."))).toBe(
+      "Needs Turnless Mobile.",
+    );
   });
 });

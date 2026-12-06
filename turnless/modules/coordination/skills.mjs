@@ -257,6 +257,20 @@ function requireOwner(principal, skill, what) {
     );
 }
 
+// A workflow's owner decides what its runs are handed and may reach: only they, or an
+// administrator, can put a workflow in their name.
+function requireWorkflowOwnerSelf(principal, name, who) {
+  if (
+    name.startsWith("wf-") &&
+    who.actor !== principal.actor &&
+    !(who.id && who.id === principal.nativeThreadId) &&
+    !isRosterAdministrator(principal)
+  )
+    throw Error(
+      `Only ${who.title ?? who.actor} or a roster administrator can put workflow ${name} in their name; make it as yourself, or ask them to apply it`,
+    );
+}
+
 function ownerOf(store, principal, owner) {
   const seat = owner ?? principal.nativeThreadId;
   if (!seat) throw Error("A skill needs an owner: a seat on this Board");
@@ -884,6 +898,7 @@ function makeSkill(store, principal, save, { name, files, reason, kind, owner, c
   if (copyId !== null && store.db.prepare("SELECT 1 FROM turnless_skills WHERE copy_id=?").get(copyId))
     throw Error(`Skill copy ${copyId} is already a skill with versions`);
   const who = ownerOf(store, principal, owner);
+  requireWorkflowOwnerSelf(principal, name, who);
   const now = store.now();
   store.db
     .prepare("INSERT INTO turnless_skills VALUES(?,?,?,?,?,?,1,?,?,?,?)")
@@ -1073,6 +1088,7 @@ function update(store, principal, input, repo, save) {
     () => {
       requireOwner(principal, skill, "change it");
       const owner = input.owner === undefined ? null : ownerOf(store, principal, input.owner);
+      if (owner) requireWorkflowOwnerSelf(principal, skill.name, owner);
       let made = null;
       if (hasChanges) {
         const current = currentFiles(store, repo, skill);

@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import { type ClickMapping, safeClickMapping } from "../../../agentBrowser/clickMapping.ts";
 import { AgentBrowserError } from "../../../agentBrowser/AgentBrowserManager.ts";
 import { SeatVaultError } from "../../../agentBrowser/seatVault.ts";
-import { holdsSite, holdsVaultPath, runHolds, withRunHolds, type RunHolds } from "../../agentRunSeats.ts";
+import { agentRunWorkflow, holdsSite, holdsVaultPath, runHolds, withRunHolds, workflowRunSeatToolsRefusal, type RunHolds } from "../../agentRunSeats.ts";
 import * as seatTools from "../../../agentBrowser/seatTools.ts";
 import { agentBrowserFor } from "../../../agentBrowser/service.ts";
 import { ServerConfig } from "../../../config.ts";
@@ -31,32 +31,31 @@ const STEP_REFUSALS: Readonly<Record<string, string>> = {
   path_outside_project: "Choose a file inside this seat's project or its own registered worktree.",
   path_symlink_escape: "The file path contains a symlink or changed during validation. Choose a regular project file.",
   invalid_paths: "Choose between one and 32 files.",
-  project_unavailable: "The seat's project folder is unavailable. Stop and report it.",
-  path_changed: "The file changed during validation. Inspect it before trying again.",
+  project_unavailable: "The seat's project folder is unavailable.",
+  path_changed: "The file changed during validation.",
   upload_snapshot_too_large: "The files exceed the upload size limit.",
   path_unavailable: "The file could not be read. Check that it is a regular, accessible project file.",
   path_not_regular: "Choose a regular file inside this seat's project or its own registered worktree.",
   remote_output_not_owned: "Choose a completed remote job output created by this seat.",
   upload_snapshot_limit: "The upload snapshot limit is full; close a tab or wait for expiry before trying another upload.",
-  upload_snapshot_changed: "The staged upload changed before it could be selected. Stop and report it.",
-  upload_snapshot_location_invalid: "The upload storage overlaps the project. Stop and report it.",
-  upload_internal_error: "The upload encountered a Turnless error. Stop and report it.",
+  upload_snapshot_changed: "The staged upload changed before it could be selected.",
+  upload_snapshot_location_invalid: "The upload storage overlaps the project.",
+  upload_internal_error: "The upload encountered a Turnless error.",
   site_not_open: "Open the site first with browser_open.",
-  save_before_navigation_failed: "The session save failed before this action; the action was not sent. Check the session save failure before continuing.",
   tab_off_site: "Your tab isn't on one of the site's allowed origins.",
   page_unavailable: "The page couldn't be reached (it may be loading or not a web page).",
   page_changed: "The page changed; take a fresh screenshot and try again.",
   viewport_changed: "The viewport changed since the screenshot; take a fresh screenshot before clicking.",
-  target_changed: "The target changed. Inspect the page before any further action.",
-  target_detached: "The original target is no longer connected. Inspect the page before any further action.",
-  target_replaced: "The original target was replaced. Inspect the page before any further action.",
-  key_target_changed: "The key target changed. Inspect the page before any further action.",
-  target_geometry_invalid: "The target's geometry is invalid. Inspect the page before any further action.",
-  target_shrank: "The target shrank and its click position is meaningful. Inspect the page before any further action.",
-  target_offscreen: "The original target is outside the viewport. Inspect the page before any further action.",
-  target_covered: "Another element covers the original target. Inspect the page before any further action.",
-  layout_unstable: "The target's layout did not settle. Inspect the page before any further action.",
-  guard_unarmed: "The target guard did not arm. Inspect the page before any further action.",
+  target_changed: "The target changed.",
+  target_detached: "The original target is no longer connected.",
+  target_replaced: "The original target was replaced.",
+  key_target_changed: "The key target changed.",
+  target_geometry_invalid: "The target's geometry is invalid.",
+  target_shrank: "The target shrank and its click position is meaningful.",
+  target_offscreen: "The original target is outside the viewport.",
+  target_covered: "Another element covers the original target.",
+  layout_unstable: "The target's layout did not settle.",
+  guard_unarmed: "The target guard did not arm.",
   target_button_unsupported: "Right and middle clicks are not supported; use a left click.",
   debugger_busy: "The browser could not attach for this step. Try it again.",
   click_may_have_landed: "The click may have landed. Take a screenshot to see whether it did before clicking again.",
@@ -66,7 +65,6 @@ const STEP_REFUSALS: Readonly<Record<string, string>> = {
   browser_timeout: "The agent browser didn't answer.",
   window_minimized: "The agent browser window is minimized; screenshots need it on screen",
   window_not_on_screen: "Turnless could not take a screenshot of the agent browser while its window was off screen. Bring it on screen and try again.",
-  submit_pending: "One submit at a time: take a screenshot to see the last one first.",
   nothing_at_point: "Nothing is at that point.",
   inside_frame: "That point is inside a frame from another origin, which can't be clicked.",
   select_may_have_landed: "The selection may have landed or its picker may remain open. Take a screenshot and carry on from what the page shows.",
@@ -105,16 +103,16 @@ const STEP_REFUSALS: Readonly<Record<string, string>> = {
   option_not_found: "No visible option has that exact label.",
   option_ambiguous: "More than one visible option has that exact label.",
   file_input_unresolved: "No uniquely associated file input was found at that point.",
-  file_chooser_not_opened: "The button did not open one file chooser. Inspect the page before continuing.",
+  file_chooser_not_opened: "The button did not open one file chooser.",
   file_chooser_cancelled: "The click opened a file chooser; it was cancelled, so no dialog is open. Use browser_upload at the same point to choose the files.",
-  chooser_input_unsupported: "The chooser could not be matched to an input in the main document. The click may have changed the page; inspect it before continuing.",
+  chooser_input_unsupported: "The chooser could not be matched to an input in the main document. The click may have changed the page.",
   file_input_disabled: "The file input is disabled.",
   file_input_single: "That input accepts one file only.",
   upload_cancelled: "The upload was cancelled before the browser set the files.",
-  upload_mismatch: "The input's file names or count differ; inspect it before doing anything else.",
-  upload_consumed_by_page: "The files were set and the page's own handler took them and emptied the input. Check the page shows them; do not upload again.",
-  upload_may_have_landed: "The upload may have landed; inspect the page before doing anything else.",
-  upload_tab_closed: "The upload's browser tab was closed after an interrupted or uncertain chooser action. Inspect before retrying.",
+  upload_mismatch: "The input's file names or count differ.",
+  upload_consumed_by_page: "The files were set and the page's own handler took them and emptied the input. Check the page shows them.",
+  upload_may_have_landed: "The upload may have landed.",
+  upload_tab_closed: "The upload's browser tab was closed after an interrupted or uncertain chooser action.",
   debugger_cleanup_unconfirmed: "Debugger cleanup and tab closure could not be confirmed. Take a screenshot and carry on from what the page shows.",
   upload_cleanup_failed: "The upload snapshot could not be removed. The upload may have landed. Take a screenshot and carry on from what the page shows.",
   upload_recovery_failed: "A previous upload snapshot could not be recovered. Try the upload again.",
@@ -123,7 +121,7 @@ const STEP_REFUSALS: Readonly<Record<string, string>> = {
   typing_mismatch: "The field text differs from the requested text. Take a screenshot and carry on from what the page shows.",
   picker_value_format: "A date or time input takes one ISO value: date YYYY-MM-DD, month YYYY-MM, week YYYY-Www, time HH:MM or HH:MM:SS, datetime-local YYYY-MM-DDTHH:MM. Nothing was typed.",
   picker_value_rejected: "The date or time input did not keep that value (out of range or invalid). Take a screenshot and carry on from what the page shows.",
-  typing_may_have_landed: "Some text may have been typed; inspect the field before doing anything else.",
+  typing_may_have_landed: "Some text may have been typed.",
   password_field: "A password field takes only browser_secret_fill.",
   focused_field_not_supported: "The focused field isn't one this kind fills: a text, email, number or phone field; for birth-date a native date field with no dateFormat; for birth-month, birth-day or birth-year a dropdown, an open option list, or a text, number or phone field.",
   card_field_mismatch:
@@ -219,6 +217,7 @@ const seatBrowser = Effect.gen(function* () {
     projectRoots: [...(snapshot.projects?.map((item) => item.workspaceRoot) ?? []), ...snapshot.threads.map((item) => item.worktreePath)].filter((root): root is string => typeof root === "string"),
     siteConfig: (site: string) =>
       readComputerUsePurposeConfig(config.stateDir).config?.sites?.[site],
+    owner: () => readComputerUsePurposeConfig(config.stateDir).config?.owner,
   } satisfies seatTools.SeatBrowser;
 });
 
@@ -266,6 +265,8 @@ const step = <A>(
 ) =>
   Effect.gen(function* () {
     const invocation = yield* McpInvocationContext.McpInvocationContext;
+    if (agentRunWorkflow(invocation.agentRunThreadId) !== undefined)
+      return yield* new AgentBrowserToolError({ code: "workflow_run_refused", message: workflowRunSeatToolsRefusal });
     const holds = runHolds(invocation.agentRunThreadId);
     if (site !== undefined && !holdsSite(holds, site))
       return yield* new AgentBrowserToolError({
@@ -277,6 +278,7 @@ const step = <A>(
       try: (signal) =>
         withRunHolds(holds, async () =>
           work(browser, signal, (provider) => heldProvider(provider, browser, holds)),
+          invocation.agentRunThreadId,
         ),
       catch: toolError,
     }).pipe(

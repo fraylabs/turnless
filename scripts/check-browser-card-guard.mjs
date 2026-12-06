@@ -32,11 +32,11 @@ try {
       window.inputTrusted=false;
       const root=mode==='shadow' ? document.querySelector('div').shadowRoot : document;
       const input=root.querySelector('#radio'), row=root.querySelector('.row'), rect=row.getBoundingClientRect();
-      const x=rect.left+100,y=rect.top+20; const first=api.clickAt(x,y,'left',false,[],true);
+      const x=rect.left+100,y=rect.top+20; const first=api.clickAt(x,y,'left',[],true);
       Object.assign(input.style,{width:'0px',height:'0px',left:'400px'});
       if(mode==='no-owner') row.style.left='500px';
       const resolved=api.resolvePreparedClick();
-      const again=resolved.reason ? null : api.clickAt(resolved.x,resolved.y,'left',false,[],true,false,true);
+      const again=resolved.reason ? null : api.clickAt(resolved.x,resolved.y,'left',[],true,false,true);
       if(again?.clicked) {
         window.stopGuard=()=>api.guardPreparedInput(false);
         if(!api.guardPreparedInput(true).armed) throw Error('guard not armed');
@@ -63,7 +63,7 @@ try {
     const result=await page.evaluate(async mode=>{
       const api=await import('/apps/server/src/agentBrowser/extension/page.js');
       const target=document.querySelector('#target'), box=target.getBoundingClientRect(), x=box.left+80,y=box.top+10;
-      const first=api.clickAt(x,y,'left',false,[],true);
+      const first=api.clickAt(x,y,'left',[],true);
       target.style.left=mode==='inside' ? '60px' : '0px'; target.style.width='40px';
       const resolved=api.resolvePreparedClick();
       return {first,resolved,x,y};
@@ -77,10 +77,10 @@ try {
     const result=await page.evaluate(async mode=>{
       const api=await import('/apps/server/src/agentBrowser/extension/page.js');
       const target=document.querySelector('#target'), original=document.querySelector('#original');
-      const box=target.getBoundingClientRect(); const first=api.clickAt(box.x+2,box.y+2,'left',false,[],true);
+      const box=target.getBoundingClientRect(); const first=api.clickAt(box.x+2,box.y+2,'left',[],true);
       if(mode==='reparent') document.querySelector('#other').append(target); else original.type='submit';
       const after=target.getBoundingClientRect();
-      return {first,second:api.clickAt(after.x+2,after.y+2,'left',true,[],true,false,true)};
+      return {first,second:api.clickAt(after.x+2,after.y+2,'left',[],true,false,true)};
     },mode);
     if(!result.first.clicked || result.second.reason!=='target_replaced') throw Error(`pre-arm guard failed: ${mode}`);
   }
@@ -91,7 +91,7 @@ try {
       const api=await import('/apps/server/src/agentBrowser/extension/page.js');
       const target=document.querySelector('#target'), original=document.querySelector('#original'), form=document.querySelector('#form');
       window.submitted=0; form.addEventListener('submit',event=>{event.preventDefault();window.submitted++});
-      const box=target.getBoundingClientRect(); const prepared=api.clickAt(box.x+2,box.y+2,'left',false,[],true);
+      const box=target.getBoundingClientRect(); const prepared=api.clickAt(box.x+2,box.y+2,'left',[],true);
       if(!prepared.clicked || !api.guardPreparedInput(true).armed) throw Error('prepare failed');
       if(mode==='reparent') document.querySelector('#other').append(target); else original.type='submit';
       const after=target.getBoundingClientRect(); window.stopGuard=()=>api.guardPreparedInput(false);

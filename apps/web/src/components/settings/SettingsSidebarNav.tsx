@@ -53,6 +53,7 @@ import {
 } from "./settingsSectionVisibility";
 import {
   searchSettings,
+  settingsPathOffered,
   SETTINGS_SECTION_LABELS,
   type SettingsPath,
   type SettingsSearchItem,
@@ -93,6 +94,7 @@ const SETTINGS_NAV_ITEMS: ReadonlyArray<{
 }> = (Object.keys(SETTINGS_SECTION_LABELS) as SettingsPath[])
   // Turnless: version control settings belong to coding work, not the company app.
   .filter((to) => !(IS_TURNLESS_BUILD && to === "/settings/source-control"))
+  .filter((to) => settingsPathOffered(to))
   .map((to) => ({
     to,
     label: SETTINGS_SECTION_LABELS[to],

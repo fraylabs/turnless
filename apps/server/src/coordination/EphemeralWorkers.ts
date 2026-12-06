@@ -24,8 +24,12 @@ import {
   clearAgentRunSeat,
   folderHashes,
   runFolderManifest,
+  SCRIPT_STEP,
+  scriptRunning,
   setAgentRunHolds,
   setAgentRunSeat,
+  setAgentRunWorkflow,
+  runWorkflowOf,
 } from "../mcp/agentRunSeats.ts";
 import { revokeActiveMcpThread } from "../mcp/McpSessionRegistry.ts";
 import {
@@ -63,6 +67,7 @@ import {
   reportWorkflowHold,
   workflowBrief,
 } from "../../../../turnless/modules/coordination/workflow-steps.mjs";
+import { skillNamed } from "../../../../turnless/modules/coordination/skills.mjs";
 
 const withStore = <A>(database: string, use: (store: BoardStore) => A) =>
   Effect.sync(() => {
@@ -398,6 +403,15 @@ const sweepStayingRun = Effect.fn("Turnless.sweepStayingRun")(function* (
     );
     if (!seated)
       return { finished: false, text: "its character is no longer an active seat." } satisfies Ending;
+    // The workflow is bound before the seat, so the run is never seen as a plain run of its character.
+    const workflow = runWorkflowOf(run.skillName, run.chain);
+    const workflowCreatedAt = workflow === undefined
+      ? undefined
+      : yield* withStore(database, (store) => {
+          const createdAt = (skillNamed(store, workflow) as { created_at?: unknown } | null)?.created_at;
+          return typeof createdAt === "string" ? createdAt : undefined;
+        });
+    setAgentRunWorkflow(run.runId, workflow, workflowCreatedAt);
     setAgentRunSeat(run.runId, run.owner);
     setAgentRunHolds(run.runId, run.holds ?? undefined);
     restarted.add(run.runId);
@@ -631,6 +645,15 @@ export const sweepAgentRuns = Effect.fn("Turnless.sweepAgentRuns")(function* (
   const open = yield* withStore(database, openAgentRuns);
   const ended: string[] = [];
   for (const run of open) {
+    // A script step has no thread: it ends when its script exits, or here when a restart cut it off.
+    if (run.skillId.startsWith(SCRIPT_STEP)) {
+      if (scriptRunning(run.runId)) continue;
+      const cut = yield* withStore(database, (store) =>
+        endAgentRun(store, { runId: run.runId, finished: false, text: "Turnless restarted while its script ran." }),
+      );
+      if (cut) ended.push(run.runId);
+      continue;
+    }
     const thread = threads.find((entry) => entry.id === run.runId && entry.archivedAt === null);
     // Unread, the run may be held: it is left alone until the next sweep reads it.
     const start: RunStartCapacity | undefined = thread

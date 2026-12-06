@@ -198,16 +198,18 @@ describe("computer-use purpose configuration", () => {
       vaultPaths: { identifier: "/acme-operations/cloudflare/email", password: "/acme-operations/cloudflare/pw", newPassword: "/acme-operations/cloudflare/login-next" } } } })).toBeUndefined();
   });
 
-  it("accepts owner-detail item paths that no other kind reads (#39)", () => {
+  it("takes the owner's details once for the company, and ignores older per-site owner keys (#39)", () => {
     const login = "/acme-operations/apple/login";
-    const owner = {
-      ...siteConfig,
-      vaultPaths: { login, newPassword: login + "-next", card: "/acme-operations/cards/company",
-        ownerName: "/acme-operations/owner/name", phone: "/acme-operations/owner/phone", birthDate: "/acme-operations/owner/birth-date" },
-    };
-    expect(decodeComputerUsePurposeConfig({ sites: { cloudflare: owner } })).toEqual({ sites: { cloudflare: owner } });
-    for (const path of [login, login + "-next", login + "-next-x", "/acme-operations/cards/company", "/acme-operations/apple/session", "/acme-operations/owner/phone", "relative", "/x/../y"])
-      expect(decodeComputerUsePurposeConfig({ sites: { cloudflare: { ...owner, vaultPaths: { ...owner.vaultPaths, ownerName: path } } } })).toBeUndefined();
+    const site = { ...siteConfig, vaultPaths: { login, newPassword: login + "-next", card: "/acme-operations/cards/company" } };
+    const owner = { name: "/acme-operations/owner/name", phone: "/acme-operations/owner/phone", birthDate: "/acme-operations/owner/birth-date" };
+    expect(decodeComputerUsePurposeConfig({ owner, sites: { cloudflare: site } })).toEqual({ owner, sites: { cloudflare: site } });
+    expect(decodeComputerUsePurposeConfig({ owner: { phone: owner.phone } })).toEqual({ owner: { phone: owner.phone } });
+    const older = { ...site, vaultPaths: { ...site.vaultPaths, phone: "/acme-operations/owner/phone", birthDate: "/x/../y" } };
+    expect(decodeComputerUsePurposeConfig({ sites: { cloudflare: older } })).toEqual({ sites: { cloudflare: site } });
+    for (const path of [login, login + "-next", login + "-next-x", "/acme-operations/cards/company", "/acme-operations/apple/session", owner.phone, "relative", "/x/../y"])
+      expect(decodeComputerUsePurposeConfig({ owner: { ...owner, name: path }, sites: { cloudflare: site } })).toBeUndefined();
+    for (const bad of [{}, [], "x", { ...owner, email: "/acme-operations/owner/email" }])
+      expect(decodeComputerUsePurposeConfig({ owner: bad, sites: { cloudflare: site } })).toBeUndefined();
   });
 
   it("accepts a card item path that no other kind reads", () => {
@@ -271,12 +273,13 @@ describe("computer-use purpose configuration", () => {
   it("atomically puts/removes a site while preserving existing dashboard sections and rejecting invalid entries", () => {
     const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "turnless-cu-site-mutation-"));
     tempDirs.push(stateDir);
-    fs.writeFileSync(path.join(stateDir, "computer-use.json"), JSON.stringify(config), { mode: 0o600 });
+    const owner = { phone: "/synthetic/owner/phone" };
+    fs.writeFileSync(path.join(stateDir, "computer-use.json"), JSON.stringify({ ...config, owner }), { mode: 0o600 });
     const put = updateComputerUseSiteConfig(stateDir, "put", "synthetic-portal", siteConfig);
     expect(put.error).toBeUndefined();
-    expect(put.config).toMatchObject({ apple: config.apple, stripe: config.stripe, apiKeys: config.apiKeys, sites: { "synthetic-portal": siteConfig } });
+    expect(put.config).toMatchObject({ owner, apple: config.apple, stripe: config.stripe, apiKeys: config.apiKeys, sites: { "synthetic-portal": siteConfig } });
     expect(JSON.parse(fs.readFileSync(path.join(stateDir, "computer-use.json"), "utf8"))).toMatchObject({
-      apple: config.apple, stripe: config.stripe, apiKeys: config.apiKeys,
+      owner, apple: config.apple, stripe: config.stripe, apiKeys: config.apiKeys,
     });
     expect(fs.statSync(path.join(stateDir, "computer-use.json")).mode & 0o777).toBe(0o600);
     const beforeInvalid = fs.readFileSync(path.join(stateDir, "computer-use.json"), "utf8");

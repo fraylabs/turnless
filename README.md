@@ -1,6 +1,6 @@
 # Turnless
 
-Turnless is a local app for running an agent team. Give work to an agent, follow progress in the Inbox and Outcomes, and keep the shared record on a local Board. The desktop app, Board and agents work without a Turnless account or hosted service.
+Turnless is a local app for running an agent team. Give work to an agent, follow progress in Work and Issues, and keep the shared record on a local Board. The desktop app, Board and agents work without a Turnless account or hosted service.
 
 Turnless is based on [T3 Code](https://github.com/pingdotgg/t3code), at upstream commit [`09e8de9`](https://github.com/pingdotgg/t3code/commit/09e8de9c655ae85410bf6b00446f272a01da81c7). T3 provides the underlying provider, server and desktop integrations.
 

@@ -27,7 +27,7 @@ import { makeClaudeTextGeneration } from "../../textGeneration/ClaudeTextGenerat
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import { isBoardCharacter } from "../../board/CompanyBoardAccess.ts";
 import { HostProcessEnvironment } from "@t3tools/shared/hostProcess";
-import { claudeSeatCompactionPolicy } from "../seatCompactionPolicy.ts";
+import { claudeSeatCodeModePolicy } from "../seatCodeModePolicy.ts";
 import { isNewChat } from "../../board/ConversationKind.ts";
 import { ServerConfig } from "../../config.ts";
 import { expandHomePath } from "../../pathExpansion.ts";
@@ -120,7 +120,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const { cwd } = yield* ServerConfig;
-      const compactionRoot = (yield* HostProcessEnvironment).TURNLESS_EXPERIMENT_ROOT;
+      const experimentRoot = (yield* HostProcessEnvironment).TURNLESS_EXPERIMENT_ROOT;
       const httpClient = yield* HttpClient.HttpClient;
       const serverSettings = yield* ServerSettingsService;
       const eventLoggers = yield* ProviderEventLoggers;
@@ -196,7 +196,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
         scopeClaudeSecureStorage: scopeClaudeSecureStorage,
         modelCatalog,
         scopedLimitNames,
-        ...claudeSeatCompactionPolicy(compactionRoot),
+        ...claudeSeatCodeModePolicy(experimentRoot),
         isBoardCharacter: (threadId: ThreadId) =>
           isBoardCharacter(processEnv.TURNLESS_EXPERIMENT_ROOT, threadId),
         isNewChat: (threadId: ThreadId) => isNewChat(threadId, processEnv.TURNLESS_EXPERIMENT_ROOT),

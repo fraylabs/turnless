@@ -15,6 +15,7 @@ import {
 } from "../../../agentDesktop/agentDesktop.ts";
 import { ServerConfig } from "../../../config.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { agentRunWorkflow, withRunHolds, workflowRunSeatToolsRefusal } from "../../agentRunSeats.ts";
 import { AgentDesktopToolkit } from "./agentDesktopTool.ts";
 import { computerChromeDesktopWindow } from "./computerUseChromeSecret.ts";
 
@@ -51,6 +52,8 @@ const toolError = ({ cause }: DesktopStepFailure) =>
 const step = <A>(work: (desktop: SeatDesktop) => Promise<A>) =>
   Effect.gen(function* () {
     const invocation = yield* McpInvocationContext.McpInvocationContext;
+    if (agentRunWorkflow(invocation.agentRunThreadId) !== undefined)
+      return yield* new AgentDesktopToolError({ code: "workflow_run_refused", message: workflowRunSeatToolsRefusal });
     const config = yield* ServerConfig;
     const setup = agentDesktopSetup(config, yield* HostProcessPlatform);
     if (!setup)
@@ -72,7 +75,8 @@ const step = <A>(work: (desktop: SeatDesktop) => Promise<A>) =>
       ownBundleId,
     });
     return yield* Effect.tryPromise({
-      try: (signal) => work(desktop(signal)),
+      // The Chrome window check uses the vault route: a workflow run's, never its seat's.
+      try: (signal) => withRunHolds(undefined, () => work(desktop(signal)), invocation.agentRunThreadId),
       catch: (cause) => new DesktopStepFailure({ cause }),
     }).pipe(
       Effect.catchTag("DesktopStepFailure", toolError),

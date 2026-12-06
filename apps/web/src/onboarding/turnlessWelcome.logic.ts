@@ -1,3 +1,5 @@
+import { INTERNAL_TOOLS_INCLUDED } from "@t3tools/contracts";
+
 export function shouldUseTurnlessWelcome(input: {
   readonly isTurnlessBuild: boolean;
   readonly localAvailable: boolean;
@@ -24,6 +26,9 @@ export function welcomeRedirectTarget(input: {
 /** Phone pairing lives in Settings > Devices & remote access; a signed-in Turnless user has no pairing step. */
 export function pairRedirectTarget(input: {
   readonly isTurnlessBuild: boolean;
+  readonly internalTools?: boolean;
 }): "/settings/connections" | "/" {
-  return input.isTurnlessBuild ? "/settings/connections" : "/";
+  return input.isTurnlessBuild && (input.internalTools ?? INTERNAL_TOOLS_INCLUDED)
+    ? "/settings/connections"
+    : "/";
 }

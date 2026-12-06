@@ -6,7 +6,7 @@
 import {clickAt, resolvePreparedClick, waitForPreparedLayout} from './extension/page.js';
 document.querySelector('input').checked=true;
 const target=document.getElementById('target'), rect=target.getBoundingClientRect();
-const prepared=clickAt(rect.left+rect.width/2,rect.top+rect.height-5,'left',true,[],true);
+const prepared=clickAt(rect.left+rect.width/2,rect.top+rect.height-5,'left', [],true);
 window.parent.postMessage({stage:'prepared',prepared},'*');
 window.addEventListener('message',async event=>{
  if(event.data!=='resize-complete')return;

@@ -141,7 +141,6 @@ import {
 import { environmentServerConfigsAtom, primaryServerKeybindingsAtom } from "../state/server";
 import { vcsEnvironment } from "../state/vcs";
 import { threadEnvironment } from "../state/threads";
-import { projectEnvironment } from "../state/projects";
 import { turnlessHumanEnvironment } from "../state/turnlessHuman";
 import { useEnvironmentQuery } from "../state/query";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -2207,8 +2206,6 @@ const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props: {
 
 export default function Sidebar() {
   const projects = useProjects();
-  const projectsRef = useRef(projects);
-  projectsRef.current = projects;
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const threads = useThreadShells();
   const router = useRouter();
@@ -2238,7 +2235,6 @@ export default function Sidebar() {
   const setTeamMembership = useAtomCommand(turnlessHumanEnvironment.team, {
     reportFailure: false,
   });
-  const updateProject = useAtomCommand(projectEnvironment.update, { reportFailure: false });
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
     onCopy: ({ path }) => {
       toastManager.add({
@@ -4169,17 +4165,11 @@ export default function Sidebar() {
         // Presets resolve at menu-open time (same as the popover).
         const snoozePresets = resolveSnoozePresets(new Date(), timestampFormat);
         const onTeam = teamIndexRef.current.has(threadKey);
-        const project = projectsRef.current.find(
-          (candidate) =>
-            candidate.environmentId === thread.environmentId && candidate.id === thread.projectId,
-        );
-        const projectScratch = project?.scratch === true;
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildThreadActionMenuItems({
               branch: thread.branch ?? null,
               onTeam,
-              projectScratch,
               isPinned,
               isSettled,
               isSnoozed,
@@ -4237,24 +4227,6 @@ export default function Sidebar() {
                       ? "Could not add to the team"
                       : "Could not remove from the team",
                   description: failure,
-                }),
-              );
-            }
-            return;
-          }
-          case "project-scratch":
-          case "project-unscratch": {
-            const result = await updateProject({
-              environmentId: thread.environmentId,
-              input: { projectId: thread.projectId, scratch: clicked.value === "project-scratch" },
-            });
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-              const error = squashAtomCommandFailure(result);
-              toastManager.add(
-                stackedThreadToast({
-                  type: "error",
-                  title: "Could not move the project",
-                  description: error instanceof Error ? error.message : "An error occurred.",
                 }),
               );
             }
@@ -4435,7 +4407,6 @@ export default function Sidebar() {
       serverConfigs,
       setTeamMembership,
       startThreadRename,
-      updateProject,
       updateThreadMetadata,
       timestampFormat,
     ],

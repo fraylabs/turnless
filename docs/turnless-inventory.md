@@ -7,15 +7,14 @@
 - **Character** — A continuing member of the company with its own brief, heartbeat, notes, memory folder, model and account.
 - **Company** — The team’s shared workspace for people, rules, integrations and installed packs.
 - **Project** — The workspace for files, branches, terminals and reviews.
-- **Board and meetings** — Members exchange messages, follow assignments and meet in a shared discussion.
+- **Board** — Members exchange messages and follow assignments.
 - **Issues** — Track a piece of work, its owner, discussion and review.
 - **Tasks** — Assign a job, follow its progress, transfer it or record how it ended.
-- **Work methods and steps** — Follow a repeatable sequence, hand in work and ask a person to approve a step.
 - **Schedules and heartbeat** — Set work for a future time or have a character check periodically for work that needs attention.
 - **Inbox and To-dos** — See what needs a person’s answer, action or private input.
-- **Outcomes** — Record what the company wants to achieve and follow the work toward it.
-- **Notes and memory** — Keep notes and decisions, search past work and open the messages behind a summary.
-- **Skills and runs** — Reuse versioned instructions and inspect the jobs that followed them.
+- **Outcomes** — See the work that has finished and what it produced.
+- **Notes and memory** — Keep notes and decisions and search past work.
+- **Skills and runs** — Reuse versioned instructions, keep the company's setup as files in a .turnless folder, and inspect the jobs that followed them.
 - **Seat browser** — A worker’s browser can navigate sites, fill forms, upload files and sign in privately.
 - **Project preview** — Open a local web app beside a conversation to inspect, operate or record it.
 - **Mac windows** — Read and operate permitted controls in running Mac apps.
@@ -140,7 +139,6 @@ A seat is the identity under which a worker uses the app. A new chat can see pub
 - Read the app’s legal notice — person · Turnless
 - Open the welcome screen — person · T3
 - Choose the recovery, vault and Render sign-in check seats in `service-seats.json` — administrator · Turnless (`turnless/modules/company-seat-settings.mjs`)
-- Set meeting names and aliases in `meeting-profile.json` — administrator · Turnless (`turnless/modules/company-seat-settings.mjs`)
 - Choose the mailbox connection and inbox for codes in `mail-code-connection.json` — administrator · Turnless (`turnless/modules/company-seat-settings.mjs`)
 
 ### Project
@@ -163,8 +161,6 @@ A seat is the identity under which a worker uses the app. A new chat can see pub
 - Follow repository templates when drafting change requests — person · T3
 - Customize instructions for generated source-control text — person · T3
 - Set the writing style for source-control messages — person · T3
-- Create a project — owner or roster administrator · Turnless
-- Create a scratch project — character · Turnless
 - Connect or pair a client with a server — person · T3
 - Find, read and edit project files — person · T3
 - Open a project file in an external editor — person · T3
@@ -178,29 +174,19 @@ A seat is the identity under which a worker uses the app. A new chat can see pub
 - Choose a Windows Subsystem for Linux distribution — person · T3
 - Inspect process activity and diagnostic traces — person · T3
 
-### Board and meetings
+### Board
 
 - Follow shared messages and assignments on a project Board — person · Turnless
-- Browse meetings and open a meeting discussion — person · Turnless
 - Send a Board message — character · Turnless
 - Announce news on the Board — character · Turnless
 - Read a summary of Board activity — character or agent run · Turnless
 - Browse Board entries — character or agent run · Turnless
 - Read a Board entry — character or agent run · Turnless
-- Start a meeting — character · Turnless
-- Speak in a meeting — character · Turnless
-- Read a meeting discussion — character or agent run · Turnless
-- Close a meeting — character · Turnless
 - Look up available Board commands by topic — character or agent run · Turnless
 
 ### Issues
 
 - Browse issues and open an issue’s discussion — person · Turnless
-- Draft an issue — character · Turnless
-- Read an issue draft — character or agent run · Turnless
-- Revise an issue draft — character · Turnless
-- Discard an issue draft — character · Turnless
-- Publish an issue draft — character · Turnless
 - Read a pull request — character · Turnless
 - Open a pull request — character · Turnless
 - Ask someone to review a pull request — character · Turnless
@@ -222,15 +208,6 @@ A seat is the identity under which a worker uses the app. A new chat can see pub
 - Record what happened to a task — character · Turnless
 - Transfer a task to another worker — character · Turnless
 - Cancel an assigned task — character · Turnless
-
-### Work methods and steps
-
-- Browse work methods — character or agent run · Turnless
-- Read the steps of a work method — character or agent run · Turnless
-- Propose a work method — character · Turnless
-- Attach the source link for a work step — character · Turnless
-- Hand in a completed work step — character · Turnless
-- Answer yes or no on the approval card for the current work-method step — person · Turnless (`turnless/modules/coordination/workflow-actions.mjs`)
 
 ### Schedules and heartbeat
 
@@ -254,18 +231,12 @@ A seat is the identity under which a worker uses the app. A new chat can see pub
 
 ### Outcomes
 
-- See the results a company wants on the Outcomes screen — person · Turnless
-- Define a desired outcome — character · Turnless
-- Update a desired outcome — character · Turnless
-- Browse outcomes — character or agent run · Turnless
-- Read the details of an outcome — character or agent run · Turnless
+- See finished work and its results on the Outcomes screen — person · Turnless
 
 ### Notes and memory
 
 - Read company memory — person · Turnless
 - Search past work — character or agent run · Turnless
-- Read a history entry — character or agent run · Turnless
-- Inspect a history entry in more detail — character or agent run · Turnless
 - Browse recorded decisions — character or agent run · Turnless
 - Record a decision — owner or administrator · Turnless
 - Read saved notes — character or agent run · Turnless
@@ -274,8 +245,6 @@ A seat is the identity under which a worker uses the app. A new chat can see pub
 - Remove a note — character · Turnless
 - Browse earlier versions of notes — character or agent run · Turnless
 - Restore an earlier version of notes — character · Turnless
-- Build a history tree for selected seats by summarizing messages and tool results in pairs. After a reset or compaction, the seat can open a summary and drill down to the original message — background · Turnless (`apps/server/src/turnless/historyTree.ts`)
-- Select participating seats in `history-tree-seats.json` and set how many recent days must be summarized before showing a partial tree in `history-tree-config.json` — administrator · Turnless (`apps/server/src/turnless/historyTreeSeats.ts`)
 
 ### Skills and runs
 
@@ -293,6 +262,10 @@ A seat is the identity under which a worker uses the app. A new chat can see pub
 - Accept a skill change — skill owner or roster administrator · Turnless
 - Decline a skill change — skill owner or roster administrator · Turnless
 - Inspect runs of a skill — character or agent run · Turnless
+- Start a new company with a Starter .turnless folder: product card, house rules, one skill, the chosen model — person · Turnless
+- Check the project's .turnless folder and show what would change — character · Turnless
+- Make Turnless match the .turnless folder: skills, workflow items and schedules — character · Turnless
+- Start a workflow from the .turnless folder — character or its schedule · Turnless
 
 ### Seat browser
 
@@ -418,7 +391,7 @@ A seat is the identity under which a worker uses the app. A new chat can see pub
 - Pair a phone with the app — person · Turnless
 - Sign in and register or unlink a phone for remote access — person · Turnless
 - Receive Board notifications on a linked phone — person · Turnless
-- Open Inbox, Issues, Company or Chat from the phone tabs. From company screens, open To-dos, Outcomes, rules, search, skills, meetings, the Board or installed extensions — person · Turnless (`apps/mobile/src/Stack.tsx`)
+- Open Inbox, Issues, Company or Chat from the phone tabs. From company screens, open To-dos, Outcomes, rules, search, skills, the Board or installed extensions — person · Turnless (`apps/mobile/src/Stack.tsx`)
 - Open a conversation, start a task, choose a project or branch, manage connections and view settings and usage on the phone — person · T3 (`apps/mobile/src/Stack.tsx`)
 
 ### Models and accounts
@@ -453,7 +426,6 @@ A seat is the identity under which a worker uses the app. A new chat can see pub
 - Run conversations with Antigravity — person · T3
 - Browse available model accounts and their pools — person · Turnless
 - Prioritize project and personal accounts for Codex work — person · Turnless
-- Set when Claude or Codex summarizes a seat’s conversation in `seat-compaction.json` — administrator · Turnless (`apps/server/src/provider/seatCompaction.ts` and `seatCompactionPolicy.ts`)
 - Use a 200,000-token context window for Claude Board members — background · Turnless (`apps/server/src/provider/Drivers/ClaudeHome.ts` and `apps/server/src/provider/ClaudeModelCatalog.ts`)
 
 ### Updates
@@ -473,7 +445,7 @@ A seat is the identity under which a worker uses the app. A new chat can see pub
 - Set how often Git fetches changes — person · T3
 - Configure diagnostic reporting — person · T3
 `apps/server/src/coordination/TaskDelivery.ts` · `apps/server/src/coordination/WorkflowHeartbeat.ts`
-- Wake seats for incoming tasks, messages and meetings — background · Turnless
+- Wake seats for incoming tasks and messages — background · Turnless
 - Start scheduled tasks when due — background · Turnless
 - Check for work waiting on a heartbeat — background · Turnless
 - Recover undelivered work — background · Turnless

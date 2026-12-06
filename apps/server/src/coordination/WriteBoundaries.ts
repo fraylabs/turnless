@@ -260,13 +260,24 @@ const companyForCwd = (
 };
 
 /** Leave room for macOS's 104-byte Unix socket paths; preserve documented scratch. */
+const realWorkspace = (workspace: string): string => {
+  try {
+    return NodeFS.realpathSync(workspace);
+  } catch {
+    return NodePath.resolve(workspace);
+  }
+};
+
 export const agentScratch = (
-  workspace: string,
+  linkedWorkspace: string,
   threadId: string,
   platform = process.platform,
   temporaryRoot = NodeOS.tmpdir(),
   fallbackRoot = "/tmp",
 ): string => {
+  // A project opened through a linked folder still gets a scratch path with no link
+  // in it: ActAs refuses to copy a connection into a folder reached through a link.
+  const workspace = realWorkspace(linkedWorkspace);
   const normal = workspacePath(workspace, "tmp", threadId);
   NodeFS.mkdirSync(normal, { recursive: true, mode: 0o700 });
   // Scratch never belongs in the project's repository.

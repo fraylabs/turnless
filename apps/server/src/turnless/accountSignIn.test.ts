@@ -15,7 +15,10 @@ import {
   readGoogleDesktopClient,
   signInFailureReason,
   signInWithGoogle,
+  signInWithAppleInBrowser,
   signInWithGoogleInBrowser,
+  startEmailSignIn,
+  verifyEmailSignIn,
 } from "./accountSignIn.ts";
 
 const client = { clientId: "mac-client.apps.googleusercontent.com", clientSecret: "GOCSPX-test-secret" };
@@ -302,5 +305,175 @@ describe("accountState", () => {
       signedIn: false,
       email: null,
     });
+  });
+});
+
+describe("signInWithAppleInBrowser", () => {
+  // Accounts' start page sends a working setup on to Apple.
+  const startsAtApple = (async (_url: URL | string, init?: RequestInit) => {
+    expect(init?.redirect).toBe("manual");
+    return new Response(null, {
+      status: 302,
+      headers: { location: "https://appleid.apple.com/auth/authorize" },
+    });
+  }) as typeof fetch;
+  // Stands in for accounts' return page, which posts the result to the Mac's loopback as a form.
+  const postBack = async (
+    startUrl: string,
+    fields: (clientState: string) => Record<string, string>,
+  ) => {
+    const start = new URL(startUrl);
+    expect(start.origin + start.pathname).toBe("https://accounts.example/v1/auth/apple/start");
+    const redirect = start.searchParams.get("redirect_uri") ?? "";
+    expect(redirect).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/apple-callback$/);
+    const clientState = start.searchParams.get("client_state") ?? "";
+    // Accounts only takes a 43-character state, the same as 32 random bytes in base64url.
+    expect(clientState).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // @effect-diagnostics globalFetch:off - exercise the ephemeral loopback callback listener in this integration test.
+    return globalThis.fetch(redirect, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(fields(clientState)).toString(),
+    });
+  };
+
+  it("opens accounts' Apple page with the loopback address and takes the posted session", async () => {
+    const result = await signInWithAppleInBrowser({
+      accountsOrigin: "https://accounts.example",
+      fetch: startsAtApple,
+      openUrl: async (url) => {
+        await postBack(url, (client_state) => ({
+          session: "s".repeat(43),
+          accountId: "acc_apple",
+          expiresAt: "2027-03-01T00:00:00.000Z",
+          client_state,
+        }));
+      },
+    });
+    expect(result).toEqual({
+      session: "s".repeat(43),
+      accountId: "acc_apple",
+      expiresAt: "2027-03-01T00:00:00.000Z",
+      email: null,
+    });
+  });
+
+  it("names a cancel at Apple as a cancel", async () => {
+    await expect(
+      signInWithAppleInBrowser({
+        accountsOrigin: "https://accounts.example",
+        fetch: startsAtApple,
+        openUrl: async (url) => {
+          await postBack(url, (client_state) => ({ error: "cancelled", client_state }));
+        },
+      }),
+    ).rejects.toThrow("apple_sign_in_cancelled");
+  });
+
+  it("ignores a post from another attempt and keeps waiting", async () => {
+    await expect(
+      signInWithAppleInBrowser({
+        accountsOrigin: "https://accounts.example",
+        fetch: startsAtApple,
+        timeoutMs: 300,
+        openUrl: async (url) => {
+          const response = await postBack(url, () => ({
+            session: "s".repeat(43),
+            accountId: "acc_other",
+            client_state: "x".repeat(43),
+          }));
+          expect(response.status).toBe(400);
+        },
+      }),
+    ).rejects.toThrow("apple_sign_in_timed_out");
+  });
+
+  it("names accounts' refusal at once and opens no browser", async () => {
+    const opened: string[] = [];
+    await expect(
+      signInWithAppleInBrowser({
+        accountsOrigin: "https://accounts.example",
+        fetch: (async (_url: URL | string, _init?: RequestInit) =>
+          Response.json({ error: "apple_unconfigured" }, { status: 503 })) as typeof fetch,
+        openUrl: async (url) => {
+          opened.push(url);
+        },
+      }),
+    ).rejects.toThrow("apple_unconfigured");
+    expect(opened).toEqual([]);
+  });
+});
+
+describe("email sign-in", () => {
+  it("asks accounts to mail a code to the address as accounts reads it", async () => {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    const fake = (async (url: URL | string, init?: RequestInit) => {
+      calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return new Response(null, { status: 202 });
+    }) as typeof fetch;
+    await startEmailSignIn({
+      accountsOrigin: "https://accounts.example",
+      email: "  Pat@Example.COM ",
+      fetch: fake,
+    });
+    expect(calls).toEqual([
+      { url: "https://accounts.example/v1/auth/start", body: { email: "pat@example.com" } },
+    ]);
+  });
+
+  it("refuses an address accounts would ignore, before sending anything", async () => {
+    const fake = (async (_url: URL | string, _init?: RequestInit): Promise<Response> => {
+      throw new Error("no call expected");
+    }) as typeof fetch;
+    await expect(
+      startEmailSignIn({ accountsOrigin: "https://accounts.example", email: "pat", fetch: fake }),
+    ).rejects.toThrow("email_invalid");
+  });
+
+  it("trades the code for a session as this Mac", async () => {
+    let sent: unknown;
+    const fake = (async (url: URL | string, init?: RequestInit) => {
+      expect(String(url)).toBe("https://accounts.example/v1/auth/verify");
+      sent = JSON.parse(String(init?.body));
+      return jsonResponse({
+        session: "s".repeat(43),
+        accountId: "acc_mail",
+        expiresAt: "2027-03-01T00:00:00.000Z",
+      });
+    }) as typeof fetch;
+    const result = await verifyEmailSignIn({
+      accountsOrigin: "https://accounts.example",
+      email: "Pat@example.com",
+      code: "123 456",
+      deviceName: "Mac",
+      fetch: fake,
+    });
+    expect(sent).toEqual({
+      email: "pat@example.com",
+      code: "123456",
+      device: { name: "Mac", platform: "macos" },
+    });
+    expect(result).toEqual({
+      session: "s".repeat(43),
+      accountId: "acc_mail",
+      expiresAt: "2027-03-01T00:00:00.000Z",
+      email: "pat@example.com",
+    });
+  });
+
+  it("passes on accounts' reason for a wrong code", async () => {
+    const fake = (async (_url: URL | string, _init?: RequestInit) =>
+      jsonResponse({ error: "invalid_code" }, 401)) as typeof fetch;
+    const attempt = verifyEmailSignIn({
+      accountsOrigin: "https://accounts.example",
+      email: "pat@example.com",
+      code: "000000",
+      deviceName: "Mac",
+      fetch: fake,
+    });
+    await expect(attempt).rejects.toThrow("invalid_code");
+    expect(signInFailureReason(await attempt.catch((e: unknown) => e))).toBe(
+      "That code didn't work. Check it, or send a new one.",
+    );
   });
 });

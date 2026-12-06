@@ -6,11 +6,16 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/unstab
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { openRelayBytes, sealRelayBytes } from "./relayCodec";
-import { rememberRelayRoute } from "./relayRoutes";
-import { PHONE_ID_HEADER, relayAwareHttpClient, relayWebSocketConstructorLayer } from "./relayTransports";
+import { RELAY_SESSION_HEADER, rememberRelayRoute } from "./relayRoutes";
+import {
+  PHONE_ID_HEADER,
+  relayAwareHttpClient,
+  relayWebSocketConstructorLayer,
+} from "./relayTransports";
 
 const KEY = new Uint8Array(32).fill(7);
 const PHONE_ID = "phone-id-test";
+const SESSION = "session-test";
 const SLUG = "k7m2q9x4p8rt";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -24,9 +29,10 @@ vi.mock("./deviceRandom", () => ({
 }));
 
 vi.mock("./relayCodecResolver", () => ({
-  relayRouteForSlug: async (slug: string) => {
-    if (slug !== SLUG) throw new Error("no route");
-    return { key: KEY, phoneId: PHONE_ID };
+  relayRouteForSlug: async (slug: string, origin: string) => {
+    if (slug !== SLUG || origin !== `https://${SLUG}-m.relay.example.test`)
+      throw new Error("no route");
+    return { key: KEY, session: SESSION, phoneId: PHONE_ID };
   },
   reportRelayFault: (error: unknown, where: string) => {
     relayFaults.push([error instanceof Error ? error.message : String(error), where]);
@@ -34,14 +40,17 @@ vi.mock("./relayCodecResolver", () => ({
 }));
 
 describe("relayAwareHttpClient", () => {
-  it("seals the request to the Mac, sends the phone ID, and opens the Mac's reply", async () => {
+  it("seals the request to the Mac, sends the phone ID and session, and opens the Mac's reply", async () => {
     const seen: { headers: Record<string, string>; body: string }[] = [];
     const base = HttpClient.make((request) =>
       Effect.promise(async () => {
         const body = request.body._tag === "Uint8Array" ? decoder.decode(request.body.body) : "";
         seen.push({ headers: request.headers, body });
         const reply = sealRelayBytes(KEY, encoder.encode('{"ok":true}'), fixedRandom);
-        return HttpClientResponse.fromWeb(request, new Response(reply as BodyInit, { status: 200 }));
+        return HttpClientResponse.fromWeb(
+          request,
+          new Response(reply as BodyInit, { status: 200 }),
+        );
       }),
     );
     const client = relayAwareHttpClient(base);
@@ -56,6 +65,7 @@ describe("relayAwareHttpClient", () => {
 
     expect(seen).toHaveLength(1);
     expect(seen[0]?.headers[PHONE_ID_HEADER]).toBe(PHONE_ID);
+    expect(seen[0]?.headers[RELAY_SESSION_HEADER]).toBe(SESSION);
     expect(seen[0]?.body).not.toContain("hello");
     const opened = openRelayBytes(KEY, encoder.encode(seen[0]?.body ?? ""));
     expect(decoder.decode(opened)).toBe('{"hello":"mac"}');
@@ -104,12 +114,14 @@ describe("relayAwareHttpClient", () => {
     );
     const client = relayAwareHttpClient(base);
 
-    await Effect.runPromise(client.execute(HttpClientRequest.get("https://accounts.example.test/v1/me")));
+    await Effect.runPromise(
+      client.execute(HttpClientRequest.get("https://accounts.example.test/v1/me")),
+    );
 
     expect(seen[0]?.[PHONE_ID_HEADER]).toBeUndefined();
   });
 
-  it("adds the phone ID to a relay WebSocket once the Mac's route is verified, and to no other socket", async () => {
+  it("never takes a socket's session from the shared route: relay sockets come from their codec", async () => {
     const opened: { url: string; options: unknown }[] = [];
     class FakeSocket {
       constructor(url: string, _protocols?: unknown, options?: unknown) {
@@ -119,7 +131,7 @@ describe("relayAwareHttpClient", () => {
     const original = globalThis.WebSocket;
     globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
     try {
-      rememberRelayRoute(SLUG, { key: KEY, phoneId: PHONE_ID });
+      rememberRelayRoute(SLUG, { key: KEY, session: SESSION, phoneId: PHONE_ID });
       const make = await Effect.runPromise(
         Effect.gen(function* () {
           return yield* Socket.WebSocketConstructor;
@@ -128,7 +140,7 @@ describe("relayAwareHttpClient", () => {
       make(`wss://${SLUG}-m.relay.example.test/ws`);
       make("wss://accounts.example.test/ws");
 
-      expect(opened[0]?.options).toEqual({ headers: { [PHONE_ID_HEADER]: PHONE_ID } });
+      expect(opened[0]?.options).toBeUndefined();
       expect(opened[1]?.options).toBeUndefined();
     } finally {
       globalThis.WebSocket = original;

@@ -32,7 +32,6 @@ import { linkWork } from "../../../../turnless/modules/coordination/issues.mjs";
 import type { BoardFacts } from "./humanSnapshot.ts";
 import { ServerRuntimeStartup } from "../serverRuntimeStartup.ts";
 import { BoardViewFailure, BoardViewService } from "../board/BoardViewService.ts";
-import * as MeetingLinkRelay from "../coordination/MeetingLinkRelay.ts";
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import {
   HUMAN_EVENTS_INTERVAL,
@@ -375,7 +374,7 @@ describe("TurnlessHumanService.events", () => {
   );
 });
 
-describe("TurnlessHumanService meeting and issue lists", () => {
+describe("TurnlessHumanService issue lists", () => {
   // A Board store with no tables: every list reads as empty.
   const emptyStore = { db: { prepare: () => ({ get: () => undefined, all: () => [] }) } };
   const projects = [
@@ -423,60 +422,23 @@ describe("TurnlessHumanService meeting and issue lists", () => {
             { concurrency: "unbounded" },
           );
 
-        const meetings = yield* poll((projectId) => human.meetingList({ projectId } as never));
-        expect(meetings.map((result) => result.status)).toEqual(Array(6).fill("ready"));
-        expect(counts).toEqual({ shells: 2, boardReads: 2 });
-
-        const issues = yield* poll((projectId) =>
-          human.issueList({ projectId, state: "open" } as never),
-        );
+        const read = (projectId: string) => human.issueList({ projectId, state: "open" } as never);
+        const issues = yield* poll(read);
         expect(issues.map((result) => result.status)).toEqual(Array(6).fill("ready"));
-        expect(counts).toEqual({ shells: 2, boardReads: 4 });
+        expect(counts.boardReads).toBe(2);
 
         // The next 10 s poll reads again; data is never older than one poll.
         yield* TestClock.adjust("10 seconds");
-        yield* poll((projectId) => human.meetingList({ projectId } as never));
-        expect(counts).toEqual({ shells: 4, boardReads: 6 });
-
-        // Alex's own write drops the shared read at once.
-        yield* human.meetingTranscript({ projectId: "p1", meeting: "m" } as never);
-        yield* human.meetingList({ projectId: "p2" } as never);
-        expect(counts).toEqual({ shells: 5, boardReads: 7 });
+        yield* poll(read);
+        expect(counts.boardReads).toBe(4);
       }).pipe(Effect.provide(layer));
     },
   );
-
-  it.effect("uses a generic role only when a meeting link is configured", () => {
-    const { layer } = counting();
-    return Effect.gen(function* () {
-      const human = yield* TurnlessHumanService;
-      const link = vi.spyOn(MeetingLinkRelay, "meetingLinkForBoard");
-      link.mockReturnValueOnce({ alias: "peer", actor: "peer-actor", title: "Linked board" });
-      link.mockReturnValueOnce(undefined);
-      const previousRoot = process.env.TURNLESS_EXPERIMENT_ROOT;
-      process.env.TURNLESS_EXPERIMENT_ROOT = NodeOS.tmpdir();
-      try {
-        const input = { projectId: "p1" } as const;
-        const linked = yield* human.meetingList(input);
-        expect(linked).toMatchObject({
-          status: "ready",
-          options: [{ id: "peer", title: "Linked board", role: "Meeting link" }],
-        });
-        const unlinked = yield* human.meetingList(input);
-        expect(unlinked).toMatchObject({ status: "ready", options: [] });
-      } finally {
-        link.mockRestore();
-        if (previousRoot === undefined) delete process.env.TURNLESS_EXPERIMENT_ROOT;
-        else process.env.TURNLESS_EXPERIMENT_ROOT = previousRoot;
-      }
-    }).pipe(Effect.provide(layer));
-  });
 
   it.effect("keeps an unknown project unavailable", () => {
     const { layer } = counting();
     return Effect.gen(function* () {
       const human = yield* TurnlessHumanService;
-      expect((yield* human.meetingList({ projectId: "nope" } as never)).status).toBe("unavailable");
       expect((yield* human.issueList({ projectId: "nope" } as never)).status).toBe("unavailable");
     }).pipe(Effect.provide(layer));
   });

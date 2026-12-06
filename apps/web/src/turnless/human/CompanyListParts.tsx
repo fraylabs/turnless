@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { DiamondIcon, MessagesSquareIcon } from "lucide-react";
+import { DiamondIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { seatFirstSite } from "./Browser.logic";
@@ -80,35 +80,6 @@ export function AgentListItem({ agent }: { agent: AgentListRow }) {
         </Link>
       ) : null}
       {site ? <GlobeLink seat={agent.characterId} site={site} /> : null}
-    </li>
-  );
-}
-
-/** A running meeting, as a row of the Chats tab; it opens the meeting. */
-export function MeetingRow({ room }: { room: { id: string; title: string; unread?: boolean } }) {
-  return (
-    <li className="list-none">
-      <Link
-        to="/meetings/$id"
-        params={{ id: room.id }}
-        className="flex min-w-0 items-center gap-1.5 rounded-lg py-2 pl-1.5 pr-1 outline-none hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <MessagesSquareIcon className="size-4 shrink-0 text-muted-foreground" />
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate text-[13px]",
-            room.unread ? "font-semibold" : "font-medium",
-          )}
-        >
-          {room.title}
-        </span>
-        {room.unread ? (
-          <span
-            aria-label="Unread"
-            className="size-1.5 shrink-0 rounded-full bg-muted-foreground/70"
-          />
-        ) : null}
-      </Link>
     </li>
   );
 }

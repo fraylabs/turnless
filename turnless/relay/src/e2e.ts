@@ -76,7 +76,10 @@ export const seal = (key: Buffer, plaintext: Uint8Array): Sealed => {
 
 /** Throws when the key is wrong or the message was changed, so a tampered frame is never read. */
 export const open = (key: Buffer, sealed: Sealed): Uint8Array => {
-  const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(sealed.iv, "base64url"));
+  // The tag is always the full 16 bytes: a shortened one is refused, never checked in part.
+  const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(sealed.iv, "base64url"), {
+    authTagLength: 16,
+  });
   decipher.setAuthTag(Buffer.from(sealed.tag, "base64url"));
   return Buffer.concat([decipher.update(Buffer.from(sealed.ciphertext, "base64url")), decipher.final()]);
 };

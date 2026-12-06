@@ -454,7 +454,7 @@ export function createComputerUseActAsSecretProvider(options: ComputerUseActAsPr
           const verification = config.verification;
           if (!verification || (input.kind === "code" && verification.kind !== "code") ||
               (input.kind === "verification-link" && verification.kind !== "link") || input.kind === "totp")
-            throw new ComputerUseHumanStepRequired("This site has no matching verified code or link configuration; stop and ask the account owner.");
+            throw new ComputerUseHumanStepRequired("This site has no matching verified code or link configuration.");
           const after = input.codeAfter;
           if (!after || !Number.isFinite(Date.parse(after)) || Date.parse(after) > now() || input.ttlSeconds < 60)
             throw input.machineId === "turnless-browser" && input.kind === "code"
@@ -489,7 +489,7 @@ export function createComputerUseActAsSecretProvider(options: ComputerUseActAsPr
         const linkAfter = input.codeAfter;
         if (!linkConfig || input.accountRef !== purposeConfig?.stripe?.accountRef || !isStripeOrigin(input.origin) ||
             !linkAfter || !Number.isFinite(Date.parse(linkAfter)) || Date.parse(linkAfter) > now() || input.ttlSeconds < 60)
-          throw new ComputerUseHumanStepRequired("Stripe's verified-email link flow is not configured for this sign-in; stop and use the human pairing route.");
+          throw new ComputerUseHumanStepRequired("Stripe's verified-email link flow is not configured for this sign-in.");
         const mintMinutes = Math.max(1, Math.min(15, Math.floor(input.ttlSeconds / 60)));
         reserve();
         const created = await custodyRequest({ operation: "connect-host", connection: linkConfig.connection,
@@ -527,7 +527,7 @@ export function createComputerUseActAsSecretProvider(options: ComputerUseActAsPr
       } else if (input.flow === "apple-sign-in" && purposeConfig?.apple && input.accountRef === purposeConfig.apple.accountRef && isAppleOrigin(input.origin) && input.kind === "code") {
         const apple = purposeConfig.apple;
         const codes = apple.codes;
-        if (!validCodeFilter(codes)) throw new ComputerUseHumanStepRequired("Apple's codes-only inbox is not configured; stop and request the verification code from the account owner.");
+        if (!validCodeFilter(codes)) throw new ComputerUseHumanStepRequired("Apple's codes-only inbox is not configured.");
         const codeAfter = input.codeAfter;
         if (!codeAfter || !Number.isFinite(Date.parse(codeAfter)) || Date.parse(codeAfter) > now() || input.ttlSeconds < 60)
           throw new Error("The Apple code lease has no valid sign-in submit time or sufficient remaining lifetime.");

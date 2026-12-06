@@ -96,7 +96,6 @@ import {
 } from "../../../../turnless/modules/coordination/tasks.mjs";
 import { DELIVERY_INPUT_ROOM, fitWakeText } from "../../../../turnless/modules/coordination/message-wake.mjs";
 import { readNotes, withNotes } from "../../../../turnless/modules/coordination/notes.mjs";
-import { relayMeetingOutbox } from "./MeetingLinkRelay.ts";
 import {
   linkBounceCause,
   linkBounces,
@@ -124,6 +123,7 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import { ServerConfig } from "../config.ts";
 import { isAgentRunThreadId } from "../mcp/agentRunSeats.ts";
 import { makeActAsRosterKeepalive } from "./ActAsRosterKeepalive.ts";
+import { makeActAsWorkflowRuns } from "./ActAsWorkflowRuns.ts";
 import { makeActAsVaultNewWake, vaultNewWakeBody } from "./ActAsVaultNewWake.ts";
 import {
   DiskGuard,
@@ -149,7 +149,6 @@ import {
 } from "./DailySeatUsage.ts";
 import { startEventLoopMonitor } from "./EventLoopMonitor.ts";
 import { startLoopFreezeProfiler } from "./LoopFreezeProfiler.ts";
-import { historyTreeResume, historyTreeSeats } from "../turnless/historyTree.ts";
 import { getMcpCommandSetHash } from "../mcp/McpToolList.ts";
 import {
   codexSeatInstructions,
@@ -162,10 +161,7 @@ import {
   conversationOf,
   notesDigest,
   readShown,
-  readTreeShown,
   shownNote,
-  treeShownNote,
-  viewDue,
   whereYouAreEnabled,
 } from "./ViewShown.ts";
 import { whereYouAreView } from "../../../../turnless/modules/coordination/records.mjs";
@@ -241,8 +237,18 @@ type DeliveryTarget = {
   owner: string;
   before?: Array<DeliveryNote | null>;
 } & (
-  | { mode: "task"; task: { eventId: string; commandId: string; taskId: string; notes: string | null } }
-  | { mode: "message" | "urgent"; task?: never }
+  | {
+      mode: "task";
+      task: { eventId: string; commandId: string; taskId: string; notes: string | null };
+      /** An issues-only Board: the turn ending finishes the work (no task.dispose). */
+      finishes?: boolean;
+    }
+  | {
+      mode: "message" | "urgent";
+      task?: never;
+      /** An issues-only Board: the wake points to issues, not messages or task.dispose. */
+      issuesOnly?: boolean;
+    }
 );
 
 /** Budget against the same text the provider receives, before binding any messages. */
@@ -261,14 +267,17 @@ export function prepareDeliveryInput(store: BoardStore, target: DeliveryTarget) 
   const openingSize = fixedSize("", "");
   const taskRoom = DELIVERY_INPUT_ROOM - openingSize;
   const measureTask = (text: string) => fixedSize("", text) - openingSize;
-  let taskText = task ? deliveryPrompt(store, task.eventId) : "";
+  const finishes = target.mode === "task" && target.finishes === true;
+  let taskText = task ? deliveryPrompt(store, task.eventId, { finishes }) : "";
   if (task && measureTask(taskText) > taskRoom) {
     const ref = JSON.stringify(task.taskId);
     const instructions = taskText.slice(taskText.lastIndexOf("\n\n"));
     taskText = fitWakeText(
       taskText,
       taskRoom,
-      `\n\n[Task shortened. Use read {id: ${ref}} for the brief and task.get {id: ${ref}} for its current details.]` +
+      (finishes
+        ? `\n\n[Task shortened. Use read {id: ${ref}} for the brief.]`
+        : `\n\n[Task shortened. Use read {id: ${ref}} for the brief and task.get {id: ${ref}} for its current details.]`) +
         instructions,
       measureTask,
     );
@@ -279,6 +288,7 @@ export function prepareDeliveryInput(store: BoardStore, target: DeliveryTarget) 
     measure: (text) => fixedSize(text, taskText) - fixed,
     messageOnly: mode === "message",
     midTurn: mode === "urgent",
+    issuesOnly: target.mode === "task" ? target.finishes === true : target.issuesOnly === true,
   });
   const commandId = task?.commandId ?? message?.commandId;
   if (!commandId) return null;
@@ -295,16 +305,15 @@ export function prepareDeliveryInput(store: BoardStore, target: DeliveryTarget) 
 export function finishDeliveryInput(
   store: BoardStore,
   input: NonNullable<ReturnType<typeof prepareDeliveryInput>>,
-  { longMemory = "", notesUnchanged = false, shown = null, treeShown = null }: {
+  { longMemory = "", notesUnchanged = false, shown = null }: {
     longMemory?: string;
     notesUnchanged?: boolean;
     shown?: DeliveryNote | null;
-    treeShown?: DeliveryNote | null;
   } = {},
 ) {
   const withHistory = input.render(longMemory, notesUnchanged);
   if (deliveryInputLength(withHistory) <= DELIVERY_INPUT_CAP) {
-    stageDeliveryNotes(store, input.commandId, [...input.before, shown, treeShown]);
+    stageDeliveryNotes(store, input.commandId, [...input.before, shown]);
     return withHistory;
   }
   const withoutHistory = input.render("", notesUnchanged);
@@ -315,19 +324,15 @@ export function finishDeliveryInput(
 }
 
 /**
- * Size long memory after the wake and its notes have been composed. The history
- * view gives way first, keeping its newest lines, then Where you are, keeping
- * the open tasks.
+ * Size long memory after the wake and its notes have been composed: Where you are,
+ * keeping the open tasks.
  */
 export const fitLongMemory = (
   fixed: number,
-  view: ((room: number) => { text: string; seen: string[] }) | null,
-  tree: (room: number) => string,
-): { longMemory: string; seen: string[] | undefined } => {
-  const room = Math.max(0, DELIVERY_INPUT_ROOM - fixed);
-  const shown = view?.(room);
-  const text = shown?.text ?? "";
-  return { longMemory: text + tree(Math.max(0, room - text.length)), seen: shown?.seen };
+  view: (room: number) => { text: string; seen: string[] },
+): { longMemory: string; seen: string[] } => {
+  const shown = view(Math.max(0, DELIVERY_INPUT_ROOM - fixed));
+  return { longMemory: shown.text, seen: shown.seen };
 };
 
 // Persist the notes included in this attempt across restarts until provider adoption.
@@ -1371,6 +1376,10 @@ const makeTaskDelivery = Effect.gen(function* () {
   const root = environment.TURNLESS_EXPERIMENT_ROOT;
   const projectBoard = yield* makeProjectBoardService(root, query);
   const actAsRosterKeepalive = yield* makeActAsRosterKeepalive({ projectBoard, query, engine });
+  // Read each pass, so turning issuesOnly on or off in company/issues.json takes effect at once.
+  const issuesOnlyBoard = (board: Board) =>
+    projectBoard.issuesOnly ? run(projectBoard.issuesOnly(board.projectId)) : Promise.resolve(false);
+  const actAsWorkflowRuns = yield* makeActAsWorkflowRuns();
   const run = <A, E>(effect: Effect.Effect<A, E>) =>
     Effect.runPromiseWith(context)(Effect.exit(effect)).then((exit) => {
       if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);
@@ -1390,16 +1399,16 @@ const makeTaskDelivery = Effect.gen(function* () {
     store: BoardStore,
     who: { actor: string; threadId: string; projectId: string },
     fixed: number,
-    treeOnly = false,
+    messageOnly = false,
     notes = ownerNotes(who.threadId),
   ): Promise<{
     longMemory: string;
     notes: string | null;
     notesUnchanged: boolean;
     shown: DeliveryNote | null;
-    treeShown: DeliveryNote | null;
   }> => {
-    if (!root) return { longMemory: "", notes, notesUnchanged: false, shown: null, treeShown: null };
+    // Message-only turns open with no view.
+    if (!root || messageOnly) return { longMemory: "", notes, notesUnchanged: false, shown: null };
     try {
       const [state] = await run(sql<{ compacted: string | null; cursor: string | null }>`
         SELECT
@@ -1414,28 +1423,13 @@ const makeTaskDelivery = Effect.gen(function* () {
         notes: notesDigest(notes),
       };
       const due = contextDue(previous, current);
-      // A history-tree seat's new conversation also opens with its tree's view.
-      const treeReceipt = readTreeShown(store, who.threadId);
-      const treeDue = historyTreeSeats(root).has(who.threadId) && (due.view || previous?.treePending === true) && (!treeReceipt || viewDue(treeReceipt, current).show);
-      let treeText = "";
-      const tree = (room: number) => (treeText = treeDue ? historyTreeResume(root, who.threadId, room) : "");
-      if (treeOnly) {
-        const longMemory = fitLongMemory(fixed, null, tree).longMemory;
-        return { longMemory, notes, notesUnchanged: false, shown: null, treeShown: treeText ? treeShownNote(who.threadId, current) : null };
-      }
-      if (!whereYouAreEnabled(root)) {
-        const longMemory = fitLongMemory(fixed, null, tree).longMemory;
-        const pending = treeDue && treeText === "";
+      if (!whereYouAreEnabled(root))
         return {
-          longMemory,
+          longMemory: "",
           notes,
           notesUnchanged: !due.notes,
-          shown: due.record || pending || previous?.treePending
-            ? shownNote(who.threadId, { ...(due.record ?? current), ...(pending ? { treePending: true } : {}) })
-            : null,
-          treeShown: treeText ? treeShownNote(who.threadId, current) : null,
+          shown: due.record ? shownNote(who.threadId, due.record) : null,
         };
-      }
       // A record from before line hashes were kept gets the full view once.
       const view = fitLongMemory(
         fixed,
@@ -1446,27 +1440,24 @@ const makeTaskDelivery = Effect.gen(function* () {
             due.view ? undefined : previous?.view,
             room,
           ),
-        tree,
       );
       const seen = view.seen ?? [];
       const viewChanged = seen.join(",") !== (previous?.view ?? []).join(",");
-      const pending = treeDue && treeText === "";
       return {
         longMemory: view.longMemory,
         notes,
         notesUnchanged: !due.notes,
         shown:
-          due.record || viewChanged || pending || previous?.treePending
-            ? shownNote(who.threadId, { ...(due.record ?? current), view: seen, ...(pending ? { treePending: true } : {}) })
+          due.record || viewChanged
+            ? shownNote(who.threadId, { ...(due.record ?? current), view: seen })
             : null,
-        treeShown: treeText ? treeShownNote(who.threadId, current) : null,
       };
     } catch (cause) {
       // A convenience: delivery never fails because of it, and gives the notes in full.
       void run(
         Effect.logWarning("Delivery context failed; delivering without the view", cause),
       ).catch(() => {});
-      return { longMemory: "", notes, notesUnchanged: false, shown: null, treeShown: null };
+      return { longMemory: "", notes, notesUnchanged: false, shown: null };
     }
   };
   // A slow turn-start context step is a record of its own, so a freeze names it (issue #14).
@@ -1481,7 +1472,7 @@ const makeTaskDelivery = Effect.gen(function* () {
       if (durationMs >= 250) {
         void run(
           Effect.withSpan(Effect.void, "turnless.slow-turn-start", {
-            attributes: { step: "deliveryContext", durationMs, treeOnly: args[3] === true },
+            attributes: { step: "deliveryContext", durationMs, messageOnly: args[3] === true },
           }),
         ).catch(() => {});
       }
@@ -2334,6 +2325,7 @@ const makeTaskDelivery = Effect.gen(function* () {
     board: Board,
     current: OrchestrationShellSnapshot,
   ) => {
+    const finishes = await issuesOnlyBoard(board);
     for (const delivery of startedDeliveries(store, board.projectId)) {
       let turn =
         delivery.threadId && delivery.messageId
@@ -2395,6 +2387,7 @@ const makeTaskDelivery = Effect.gen(function* () {
         endDelivery(store, delivery.eventId, {
           cause: detail ? `${endCause[turn.state]}: ${detail}` : endCause[turn.state]!,
           completed: turn.state === "completed",
+          finishes,
         });
         continue;
       }
@@ -2571,6 +2564,7 @@ const makeTaskDelivery = Effect.gen(function* () {
         (onlyThreadId === undefined || next.threadId === onlyThreadId),
     );
     if (candidates.length === 0) return false;
+    const finishes = await issuesOnlyBoard(board);
     let startedAny = false;
     const queued = await personQueuedThreads();
     for (const next of candidates) {
@@ -2655,6 +2649,7 @@ const makeTaskDelivery = Effect.gen(function* () {
           mode: "task",
           before,
           task: { ...task, notes },
+          finishes,
         });
       });
       if (!begun) continue;
@@ -2848,6 +2843,7 @@ const makeTaskDelivery = Effect.gen(function* () {
       const before = [toolChangeNote(store, thread.id), seatInstructionsNote(store, thread, stateDir)];
       const begun = prepareDeliveryInput(store, {
         projectId: board.projectId, owner: next.owner, mode: "message", before,
+        issuesOnly: await issuesOnlyBoard(board),
       });
       if (!begun) continue;
       if (readiness.state === "unavailable") {
@@ -2938,6 +2934,7 @@ const makeTaskDelivery = Effect.gen(function* () {
         continue;
       const begun = prepareDeliveryInput(store, {
         projectId: board.projectId, owner: next.owner, mode: "urgent",
+        issuesOnly: await issuesOnlyBoard(board),
       });
       if (!begun) continue;
       const command = await run(
@@ -3739,15 +3736,6 @@ const makeTaskDelivery = Effect.gen(function* () {
     await relayLinkBounces(
       all.filter((board) => current.projects.some((project) => project.id === board.projectId)),
     );
-    if (root !== undefined) {
-      try {
-        relayMeetingOutbox(root, all, current.threads);
-      } catch (error) {
-        await run(
-          Effect.logWarning("turnless.meeting-link.relay-failed", { error: message(error) }),
-        );
-      }
-    }
     clearUndelivered(current);
     if (sweep) await sweepUndelivered(current, seats, withWork);
     heartbeat++;
@@ -4007,9 +3995,10 @@ const makeTaskDelivery = Effect.gen(function* () {
         publishHealth();
       }
     }),
-    // The ActAs roster keepalive and new-key wake live and stop with the delivery loop.
+    // The ActAs roster keepalive, new-key wake and live workflow runs list live and stop with the delivery loop.
     start: Effect.forkChild(actAsRosterKeepalive).pipe(
       Effect.andThen(Effect.forkChild(actAsVaultNewWake)),
+      Effect.andThen(Effect.forkChild(actAsWorkflowRuns)),
       Effect.andThen(
         Effect.promise(async () => {
           try {

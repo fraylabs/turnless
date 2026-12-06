@@ -1,5 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off - The optional boat CLI owns its account config.
-import { REMOTE_ACCOUNT_REQUIRED, VAULT_ACCOUNT_REQUIRED } from "@t3tools/contracts";
+import {
+  INTERNAL_TOOLS_INCLUDED,
+  REMOTE_ACCOUNT_REQUIRED as REMOTE_NOTE,
+  VAULT_ACCOUNT_REQUIRED as VAULT_NOTE,
+} from "@t3tools/contracts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -23,6 +27,11 @@ const BOAT_BINARY_MISSING =
 const BOAT_LOGIN_INACTIVE =
   "Optional remote computing is off because the boat.dev CLI is not signed in to an active account. Sign in to your boat account, then ask for help again to check the connection. Your first team can work locally without boat.";
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
+
+// Builds without internal tools never look for the CLI and never point people at our setup.
+const REMOTE_ACCOUNT_REQUIRED = INTERNAL_TOOLS_INCLUDED ? REMOTE_NOTE : "";
+const VAULT_ACCOUNT_REQUIRED = INTERNAL_TOOLS_INCLUDED ? VAULT_NOTE : "";
+const NO_REMOTE: BoatAvailability = { available: false, reason: "", failedCheck: "binary" };
 
 /** Ask the CLI, never read or copy its credentials. No raw CLI output leaves this probe. */
 export async function probeBoat(
@@ -109,7 +118,7 @@ export async function probeBoat(
 /** Share concurrent probes, but never make a startup failure permanent. */
 export const createBoatAvailability = (
   probe: (allowUpdate: boolean) => Promise<BoatAvailability> = (allowUpdate) =>
-    probeBoat({ allowUpdate }),
+    INTERNAL_TOOLS_INCLUDED ? probeBoat({ allowUpdate }) : Promise.resolve(NO_REMOTE),
   now: () => number = Date.now,
   cacheMs = 5_000,
 ) => {
@@ -209,7 +218,7 @@ export const guideForAgentBrowser = (guide: string, bundled: boolean): string =>
 export const guideForActAs = (guide: string, connected: boolean): string =>
   guide
     .replace(ACTAS_SECTION, (_match, section: string) =>
-      connected ? section : `${VAULT_ACCOUNT_REQUIRED}\n\n`,
+      connected ? section : VAULT_ACCOUNT_REQUIRED && `${VAULT_ACCOUNT_REQUIRED}\n\n`,
     )
     .replace(VAULT_SECTIONS, (_match, section: string) => (connected ? section : ""))
     .replace(/<!-- if:vault-inline -->(.*?)<!-- endif:vault-inline -->/g, (_match, text: string) =>
@@ -229,13 +238,16 @@ export const guideForBoat = (
     .replace(REMOTE_GUIDANCE, (_match, section: string) =>
       remoteConnected ? section : "",
     )
-    .replace("<!-- browserAvailability -->", actasConnected ? "" : `${VAULT_ACCOUNT_REQUIRED}\n`)
+    .replace(
+      "<!-- browserAvailability -->",
+      actasConnected || !VAULT_ACCOUNT_REQUIRED ? "" : `${VAULT_ACCOUNT_REQUIRED}\n`,
+    )
     .replace("<!-- computerAvailability -->", [
-      ...(!remoteConnected ? [REMOTE_ACCOUNT_REQUIRED] : []),
-      ...(!actasConnected ? [VAULT_ACCOUNT_REQUIRED] : []),
+      ...(!remoteConnected && REMOTE_ACCOUNT_REQUIRED ? [REMOTE_ACCOUNT_REQUIRED] : []),
+      ...(!actasConnected && VAULT_ACCOUNT_REQUIRED ? [VAULT_ACCOUNT_REQUIRED] : []),
     ].join("\n\n"))
     .replace(REMOTE_SECTION, (_match, section: string) =>
-      status.available ? section : `${remoteHelp}\n\n`,
+      status.available ? section : remoteHelp && `${remoteHelp}\n\n`,
     )
     .replace(REMOTE_COMPUTER_SECTIONS, (_match, section: string) =>
       remoteConnected ? section : "",

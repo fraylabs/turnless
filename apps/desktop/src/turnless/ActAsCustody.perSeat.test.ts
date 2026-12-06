@@ -36,12 +36,14 @@ const infrastructure = "f0000009-0000-8000-8000-000000000009";
 const seatA = "c0d414df-0000-4000-8000-00000000000a";
 const seatB = "c0d414df-0000-4000-8000-00000000000b";
 const unbound = "c0d414df-0000-4000-8000-00000000000c";
+const workflowSeat = "e1f0c2a1-0000-5000-8000-0000000000f1";
+const workflowRun = "agent-run-5f0c2a1e-0000-4000-8000-000000000001";
 const ownerId = "f000000a-0000-4000-9000-00000000000a";
 const installationId = "a".repeat(64);
 const apiUrl = "https://synthetic.invalid";
 const bindingOf = (seatId: string) => "binding-" + seatId;
 /** The bearer a vault caller sends: the thread, then an HMAC of its purpose over the broker token. */
-const vaultBearer = (seatId: string, token: string, purpose: "seat" | "fill" = "seat", signedFor = seatId) =>
+const vaultBearer = (seatId: string, token: string, purpose: "seat" | "fill" | "run" = "seat", signedFor = seatId) =>
   seatId + "." + createHmac("sha256", token).update("actas-vault-" + purpose + ":" + signedFor).digest("base64url");
 const credential = vi.mocked(requestActAsNativeCredential);
 const seatCall = vi.mocked(requestActAsNativeSeat);
@@ -56,7 +58,7 @@ afterEach(async () => {
   extension.mockReset();
 });
 
-const policy = { data: { schemaVersion: 1, ownerId, revision: 3, bindings: [infrastructure, seatA, seatB].map(seatId => ({
+const policy = { data: { schemaVersion: 1, ownerId, revision: 3, bindings: [infrastructure, seatA, seatB, workflowSeat].map(seatId => ({
   bindingId: bindingOf(seatId), seatId, installationId, identityId: "identity-" + seatId, status: "active", vault: [], connections: [],
 })) } };
 
@@ -118,6 +120,7 @@ async function fixture(clients: unknown[] = [], agentAccess: Record<string, unkn
       ...agentAccess },
   }));
   const minted: Array<Record<string, unknown>> = [];
+  const deleted: string[] = [];
   const actualFetch = globalThis.fetch;
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const target = new URL(url);
@@ -131,6 +134,10 @@ async function fixture(clients: unknown[] = [], agentAccess: Record<string, unkn
       const copy = { ...body, id: "copy-" + (minted.length + 1) };
       minted.push(copy);
       return Response.json({ data: { token: "synthetic-copy-token", client: { id: copy.id }, id: copy.id } }, { status: 201 });
+    }
+    if (target.origin === apiUrl && target.pathname.startsWith("/api/v1/clients/") && init?.method === "DELETE") {
+      deleted.push(decodeURIComponent(target.pathname.slice("/api/v1/clients/".length)));
+      return Response.json({ data: { revoked: true } });
     }
     if (target.origin === apiUrl && target.pathname === "/api/v1/vault/new" && init?.method === "POST") {
       vaultNew.calls.push({ authorization: new Headers(init.headers).get("authorization"), body: JSON.parse(String(init.body)) });
@@ -152,7 +159,7 @@ async function fixture(clients: unknown[] = [], agentAccess: Record<string, unkn
     });
     return { status: response.status, body: await response.json() as { result?: any; error?: string } };
   };
-  const vault = async (seatId: string, body: Record<string, unknown>, purpose: "seat" | "fill" = "seat", signedFor = seatId) => {
+  const vault = async (seatId: string, body: Record<string, unknown>, purpose: "seat" | "fill" | "run" = "seat", signedFor = seatId) => {
     const response = await actualFetch(host.bootstrap.vaultUrl, {
       method: "POST", headers: { authorization: "Bearer " + vaultBearer(seatId, host.bootstrap.token, purpose, signedFor), "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -160,7 +167,7 @@ async function fixture(clients: unknown[] = [], agentAccess: Record<string, unkn
     return { status: response.status, body: await response.json() as { result?: any; reasonCategory?: string; reasonCode?: string } };
   };
   const stored = async () => JSON.parse(await fs.readFile(encrypted, "utf8")) as Record<string, any>;
-  return { custody, vault, stored, minted, root };
+  return { custody, vault, stored, minted, deleted, root };
 }
 
 it("gives each seat its own bearer and refuses a seat with no binding at binding lookup", async () => {
@@ -766,3 +773,55 @@ it.each([
     }
   },
 );
+
+it("lets a workflow seat act only for a live run of it, with that run's own capability, and revokes its copies when it ends", async () => {
+  const template = { id: "client-mail", name: "mail", identityId: "identity-mail", ownerId, productId: null,
+    scopes: ["emails:read"], resourceIds: ["*"] };
+  const actas = fakeActAs(call => call.route.startsWith("/vault/entries") ? Response.json({ data: [] }) : undefined, {
+    [workflowSeat]: [{ clientId: "client-mail", status: "active", actions: ["emails:read"], resourceIds: ["eml_one"] }],
+  });
+  const f = await fixture([template], { activeSeatIds: [infrastructure, seatA, seatB, unbound, workflowSeat] });
+  const scratch = await fs.realpath(f.root);
+  const list = { operation: "list", prefix: "/" };
+
+  // A run that is not listed live holds nothing.
+  expect((await f.vault(workflowRun, list, "run")).status).toBe(403);
+  expect((await f.custody({ operation: "connect", connection: "mail", minutes: 5, threadId: workflowSeat, runId: workflowRun, scratch })).status)
+    .toBe(400);
+
+  const live = await f.custody({ operation: "workflow-runs", runs: { [workflowRun]: workflowSeat } });
+  expect(live.body.result).toEqual({ live: 1, revoked: 0 });
+  // Once listed, the workflow seat holds no capability of its own.
+  expect((await f.vault(workflowSeat, list)).status).toBe(403);
+  expect((await f.vault(workflowSeat, list, "fill")).status).toBe(403);
+  // A run ID only ever names a live run of the seat it claims.
+  expect((await f.custody({ operation: "connect", connection: "mail", minutes: 5, threadId: seatA, runId: workflowRun, scratch })).status).toBe(400);
+
+  // Live: the run's capability reaches ActAs as the workflow seat. A seat-purpose token for the run does not.
+  expect((await f.vault(workflowRun, list, "run")).status).toBe(200);
+  expect(actas.seatCalls.filter(call => call.route.startsWith("/vault/entries")).map(call => call.seatId)).toEqual([workflowSeat]);
+  expect((await f.vault(workflowRun, list, "seat")).status).toBe(403);
+  // Never on its own, and never for another run.
+  expect((await f.custody({ operation: "connect", connection: "mail", minutes: 5, threadId: workflowSeat, scratch })).status).toBe(400);
+  expect((await f.custody({ operation: "connect", connection: "mail", minutes: 5, threadId: workflowSeat,
+    runId: "agent-run-5f0c2a1e-0000-4000-8000-000000000002", scratch })).status).toBe(400);
+  const ok = await f.custody({ operation: "connect", connection: "mail", minutes: 5, threadId: workflowSeat, runId: workflowRun, scratch });
+  expect(ok.status).toBe(200);
+  expect(f.minted).toHaveLength(1);
+  expect(f.minted[0]).toMatchObject({ name: "turnless-run " + workflowRun + " mail", scopes: ["emails:read"], resourceIds: ["eml_one"] });
+  await fs.access(ok.body.result.path);
+
+  // The run ends: its copy goes at once, and its capability stops working.
+  const ended = await f.custody({ operation: "workflow-runs", runs: {} });
+  expect(ended.body.result).toEqual({ live: 0, revoked: 1 });
+  expect(f.deleted).toContain(f.minted[0]!.id);
+  await expect(fs.access(ok.body.result.path)).rejects.toThrow();
+  expect((await f.vault(workflowRun, list, "run")).status).toBe(403);
+  // With no run live, the workflow seat still never acts on its own.
+  expect((await f.vault(workflowSeat, list)).status).toBe(403);
+  expect((await f.custody({ operation: "connect", connection: "mail", minutes: 5, threadId: workflowSeat, scratch })).status).toBe(400);
+
+  // Only run IDs mapped to UUID workflow seats are accepted.
+  expect((await f.custody({ operation: "workflow-runs", runs: { [workflowRun]: "wf-mac-release" } })).status).toBe(400);
+  expect((await f.custody({ operation: "workflow-runs", runs: { [seatA]: workflowSeat } })).status).toBe(400);
+});

@@ -10,7 +10,7 @@ import {
 import { ServerConfig } from "../../../config.ts";
 import { ProjectBoardFailure, type ProjectBoardScope } from "../../ProjectBoardService.ts";
 import { readComputerUsePurposeConfig } from "./computerUsePurposeConfig.ts";
-import { holdsSite, runHolds, withRunHolds } from "../../agentRunSeats.ts";
+import { agentRunWorkflow, holdsSite, runHolds, withRunHolds, workflowRunSeatToolsRefusal } from "../../agentRunSeats.ts";
 
 type Request =
   | { readonly command: "browser.open"; readonly site: string }
@@ -32,6 +32,8 @@ export const agentBrowserCommand = Effect.fn("Turnless.agentBrowser")(function* 
   scope: ProjectBoardScope,
   input: Request,
 ) {
+  if (agentRunWorkflow(scope.agentRunThreadId) !== undefined)
+    return yield* fail("permission_denied", workflowRunSeatToolsRefusal);
   const config = yield* ServerConfig;
   const manager = agentBrowserFor(config);
   if (!manager)
@@ -50,7 +52,7 @@ export const agentBrowserCommand = Effect.fn("Turnless.agentBrowser")(function* 
     );
   const run = <A>(work: () => Promise<A>) =>
     Effect.tryPromise({
-      try: () => withRunHolds(holds, work),
+      try: () => withRunHolds(holds, work, scope.agentRunThreadId),
       catch: (cause) =>
         cause instanceof AgentBrowserError
           ? fail("board_unavailable", `${cause.code}: ${cause.message}`)

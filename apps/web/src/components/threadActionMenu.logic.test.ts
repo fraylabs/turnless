@@ -111,13 +111,4 @@ describe("buildThreadActionMenuItems", () => {
     expect(ids({ ...baseState, canPickRole: true })).toContain("skill-role");
     expect(ids(baseState)).not.toContain("skill-role");
   });
-
-  it("#90-I2 the scratch toggle no longer names the dropped tab", () => {
-    const labels = (projectScratch: boolean) =>
-      buildThreadActionMenuItems({ ...baseState, projectScratch })
-        .filter((item) => item.id.startsWith("project-") && item.id !== "project-settings")
-        .map((item) => item.label);
-    expect(labels(false)).toEqual(["List chats as No project"]);
-    expect(labels(true)).toEqual(["List chats under their project"]);
-  });
 });

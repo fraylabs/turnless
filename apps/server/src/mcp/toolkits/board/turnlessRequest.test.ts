@@ -33,14 +33,14 @@ import { agentRunMayCall, AGENT_RUN_ALLOWED_COMMANDS, AGENT_RUN_REFUSED_COMMANDS
 it("S5: classifies every Board command with an explicit agent-run decision", () => {
   expect([...AGENT_RUN_ALLOWED_COMMANDS, ...AGENT_RUN_REFUSED_COMMANDS].toSorted())
     .toEqual(TURNLESS_COMMANDS.toSorted());
-  for (const command of ["actas.connect", "issue.comment", "skills.propose", "remote.run", "browser.close"])
+  for (const command of ["actas.connect", "issue.comment", "skills.propose", "remote.run", "review.run", "browser.close"])
     expect(agentRunMayCall({ command })).toBe(true);
   const receipt = { command: "computerUse.receipt.reconcile", key: "synthetic-step" };
   expect(agentRunMayCall(receipt)).toBe(true);
   expect(agentRunMayCall({ command: receipt.command })).toBe(false);
   expect(agentRunMayCall({ command: "unknown" })).toBe(false);
   for (const command of ["task.cancel", "task.reassign", "issue.assign", "schedule.create",
-    "agent.interrupt", "thread.model.set", "company.write", "todo.create", "review.run"])
+    "agent.interrupt", "thread.model.set", "company.write", "todo.create"])
     expect(agentRunMayCall({ command })).toBe(false);
 });
 
@@ -228,7 +228,6 @@ describe("turnless refusals", () => {
       { request: { command: "actas.seatBearer.custody", action: "issue" } },
       { request: { command: "actas.seatBearer.custody", action: "rotate", path: "/p" } },
       { request: { command: "actas.seatBearer.custody", action: "issue", path: "/p" } },
-      { request: { command: "meeting.read", meeting: "m-1" } },
     ];
     for (const command of TURNLESS_COMMANDS)
       samples.push(

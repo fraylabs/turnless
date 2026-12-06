@@ -57,6 +57,8 @@ export interface StagedMaker {
   readonly number: number;
   readonly review?: string;
   readonly release?: string;
+  /** A script step: a path in the project folder the server runs instead of an agent. */
+  readonly script?: string;
 }
 export interface StagedRun {
   readonly id: string;
@@ -73,6 +75,8 @@ export interface StagedRun {
   readonly from?: string;
   /** The request to this particular stage, for restarting it after a stop. */
   readonly input?: string;
+  /** Its instructions are its workflow's pinned brief: a restart adds input, never replaces them. */
+  readonly pinned?: boolean;
 }
 export function stageLabel(chain: AgentRunChain | null): string | null;
 export function makeStagedRequest(

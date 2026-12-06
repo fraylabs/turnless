@@ -24,6 +24,7 @@ export type DeliveryOutcome =
   | { state: "queued"; taskId: string; retries?: number }
   | { state: "blocked"; taskId: string; answerer: string; cause: string }
   | { state: "escalated"; taskId: string; cause: string }
+  | { state: "done"; taskId: string }
   | null;
 export function nextDeliveries(store: BoardStore, projectId: string): NextDelivery[];
 export function beginDelivery(
@@ -37,7 +38,12 @@ export function beginDelivery(
   commandId: string;
   messageId: string;
 } | null;
-export function deliveryPrompt(store: BoardStore, eventId: string): string;
+export function deliveryPrompt(
+  store: BoardStore,
+  eventId: string,
+  options?: { finishes?: boolean },
+): string;
+export const FINISHED_RESULT: string;
 export function bindDeliveryTurn(store: BoardStore, eventId: string, turnId: string): boolean;
 export function bindOwnerTurn(
   store: BoardStore,
@@ -54,7 +60,13 @@ export function startedDeliveries(store: BoardStore, projectId: string): Started
 export function endDelivery(
   store: BoardStore,
   eventId: string,
-  options: { cause: string; counts?: boolean; revivable?: boolean; completed?: boolean },
+  options: {
+    cause: string;
+    counts?: boolean;
+    revivable?: boolean;
+    completed?: boolean;
+    finishes?: boolean;
+  },
 ): DeliveryOutcome;
 export function recoverDeliveries(
   store: BoardStore,
@@ -83,6 +95,7 @@ export function beginMessageDelivery(
     measure?: (text: string) => number;
     messageOnly?: boolean;
     midTurn?: boolean;
+    issuesOnly?: boolean;
   },
 ): { commandId: string; messageId: string; text: string } | null;
 export function pendingMessageDeliveries(

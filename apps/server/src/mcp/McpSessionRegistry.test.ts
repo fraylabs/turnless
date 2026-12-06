@@ -7,7 +7,7 @@ import { HttpServer } from "effect/unstable/http";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpProviderSession from "./McpProviderSession.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
-import { clearAgentRunSeat, setAgentRunSeat } from "./agentRunSeats.ts";
+import { clearAgentRunSeat, setAgentRunSeat, setAgentRunWorkflow } from "./agentRunSeats.ts";
 
 const environmentId = EnvironmentId.make("environment-1");
 const makeFakeHttpServer = (hostname: string, port = 43123) =>
@@ -322,5 +322,31 @@ it.effect("an agent.run thread calls as its character, with the character's vaul
     expect(
       yield* registry.resolve(orphan.config.authorizationHeader.replace(/^Bearer\s+/, "")),
     ).toBeUndefined();
+  }),
+);
+
+it.effect("a workflow's run is never minted its character's vault or fill capability", () =>
+  Effect.gen(function* () {
+    const registry = yield* makeRegistry(() => 1_000);
+    const seat = ThreadId.make("character-seat-wf");
+    const run = ThreadId.make("agent-run-wf-1");
+    const custody = { vaultUrl: "http://127.0.0.1:1/vault", token: "vector-broker-token" };
+    const actasVault = { url: custody.vaultUrl, brokerToken: custody.token };
+    setAgentRunSeat(run, seat);
+    setAgentRunWorkflow(run, "wf-mac-release", "2026-12-05T00:00:00.000Z");
+    try {
+      const issued = yield* registry.issue({ threadId: run, providerInstanceId: ProviderInstanceId.make("claudeAgent"), actasVault });
+      const own = yield* registry.issue({ threadId: seat, providerInstanceId: ProviderInstanceId.make("claudeAgent"), actasVault });
+      expect(issued.config.actasVault?.token).toBeDefined();
+      expect(issued.config.actasVault?.token).not.toBe(own.config.actasVault?.token);
+      expect(issued.config.actasVault?.token.startsWith(seat)).toBe(false);
+      McpSessionRegistry.storeMcpProviderSession(issued.config, custody);
+      expect(McpProviderSession.readActAsVaultFill(run)).not.toEqual(McpSessionRegistry.actasVaultFill(seat, custody));
+      // The seat never borrows the workflow run's capability.
+      expect(McpProviderSession.readSeatActAsVault(seat)).toBeUndefined();
+    } finally {
+      McpProviderSession.clearMcpProviderSession(run);
+      clearAgentRunSeat(run);
+    }
   }),
 );

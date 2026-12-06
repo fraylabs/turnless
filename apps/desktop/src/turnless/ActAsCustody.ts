@@ -204,6 +204,12 @@ async function readDocument(file: string): Promise<unknown> {
   catch { return refuse("The connection file could not be read as JSON."); }
 }
 const threadKeyValid = (value: string) => /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(value);
+/** An applied workflow's own ActAs seat ID: a UUID the server derives from its wf- skill name. */
+export const isWorkflowSeatId = (value: unknown): value is string => typeof value === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+/** A Turnless agent.run thread. */
+export const isAgentRunId = (value: unknown): value is string =>
+  typeof value === "string" && /^agent-run-[A-Za-z0-9-]{1,100}$/.test(value);
 const validVaultPrefix = (value: unknown): value is string => typeof value === "string" &&
   value.startsWith("/") && value.length <= 1000 && !value.includes("\\") && !value.includes("\0") &&
   value.split("/").every((part, index, parts) => part !== "." && part !== ".." &&
@@ -288,6 +294,15 @@ export async function startActAsCustody(stateDir: string, companyRoot?: string) 
   // newest native roster so a seat's first issue can renew the roster before asking ActAs for a bearer.
   let latestNativeRoster: { activeThreadIds: unknown; nativeRosterProofDigest: unknown } | undefined;
   let rosterRenewal: Promise<unknown> | undefined;
+  // Live workflow runs as the server last listed them: run thread ID to workflow seat (wf-<name>). A workflow
+  // seat acts only for a run listed here; memory only, so after a relaunch none acts until the server lists again.
+  let liveWorkflowRuns = new Map<string, string>();
+  // Every workflow seat the server has listed since launch. A seat here never acts on its own (no seat or fill
+  // capability, no plain connect), even once its last run ended.
+  const knownWorkflowSeats = new Set<string>();
+  const workflowSeat = (threadId: unknown) => typeof threadId === "string" && knownWorkflowSeats.has(threadId);
+  /** Per live workflow run, the connection copies it was handed; revoked when the run leaves the list. */
+  const workflowRunCopies = new Map<string, Array<{ file: string; clientId: string }>>();
   const chromeSecretLeases = new Map<string, ChromeSecretLease>();
   /** Per seat, the window number its last window-open confirmed; a private type goes only into that window. */
   const confirmedChromeWindows = new Map<string, number>();
@@ -541,7 +556,7 @@ export async function startActAsCustody(stateDir: string, companyRoot?: string) 
     if (changed) await save({ ...custody, copies });
   }
   // The seat's own capability, and the server's fill-only one for card fields; the seat never holds the second.
-  const seatCapability = (threadId: string, purpose: "seat" | "fill" = "seat") => {
+  const seatCapability = (threadId: string, purpose: "seat" | "fill" | "run" = "seat") => {
     const signature = createHmac("sha256", capability).update("actas-vault-" + purpose + ":" + threadId).digest("base64url");
     return threadId + "." + signature;
   };
@@ -552,11 +567,15 @@ export async function startActAsCustody(stateDir: string, companyRoot?: string) 
     if (split <= 0) return undefined;
     const threadId = value.slice(0, split);
     if (!threadKeyValid(threadId)) return undefined;
+    // A workflow seat holds no capability of its own: only its live runs act as it, each with a run capability.
+    if (workflowSeat(threadId)) return undefined;
+    const workflow = liveWorkflowRuns.get(threadId);
+    if (isAgentRunId(threadId) && workflow === undefined) return undefined;
     const supplied = Buffer.from(value.slice(split + 1));
-    for (const purpose of ["seat", "fill"] as const) {
+    for (const purpose of workflow === undefined ? ["seat", "fill"] as const : ["run", "fill"] as const) {
       const expected = Buffer.from(seatCapability(threadId, purpose).slice(split + 1));
       if (supplied.length === expected.length && timingSafeEqual(supplied, expected))
-        return { threadId, fill: purpose === "fill" };
+        return { threadId: workflow ?? threadId, fill: purpose === "fill" };
     }
     return undefined;
   }
@@ -1586,6 +1605,30 @@ export async function startActAsCustody(stateDir: string, companyRoot?: string) 
       if (!custody) return { refreshed: false, reason: "not-loaded" };
       return renewRoster(custody, latestNativeRoster);
     }
+    if (input.operation === "workflow-runs") {
+      const runs = input.runs;
+      if (Object.keys(input).some(key => !["operation", "runs"].includes(key)) || !object(runs) ||
+        Object.keys(runs).length > 500 ||
+        Object.entries(runs).some(([run, seat]) => !isAgentRunId(run) || typeof seat !== "string" || !isWorkflowSeatId(seat)))
+        return refuse("Use the host workflow runs request.");
+      const next = new Map(Object.entries(runs as Record<string, string>));
+      for (const seat of next.values()) knownWorkflowSeats.add(seat);
+      const ended = [...liveWorkflowRuns.keys()].filter(run => next.get(run) !== liveWorkflowRuns.get(run));
+      liveWorkflowRuns = next;
+      // A run that ended loses its copies now, not at their expiry.
+      let revoked = 0;
+      for (const run of ended) {
+        const copies = workflowRunCopies.get(run) ?? [];
+        workflowRunCopies.delete(run);
+        for (const copy of copies) {
+          await fs.unlink(copy.file).catch(() => {});
+          if (!current) continue;
+          try { await actasRequest(current, "/clients/" + encodeURIComponent(copy.clientId), "DELETE"); revoked++; }
+          catch { /* its short expiry remains the fallback */ }
+        }
+      }
+      return { live: next.size, revoked };
+    }
     if (input.operation === "vault-new-wait") {
       if (Object.keys(input).some(key => !["operation", "cursor"].includes(key)) ||
         (input.cursor !== undefined && (!Number.isSafeInteger(input.cursor) || Number(input.cursor) < 0)))
@@ -2086,6 +2129,9 @@ export async function startActAsCustody(stateDir: string, companyRoot?: string) 
       !namePattern.test(input.connection) || typeof input.threadId !== "string" ||
       (input.operation !== "revoke-host-copy" && input.operation !== "reconcile-host-copies" && (!Number.isInteger(input.minutes) || Number(input.minutes) < 1 || Number(input.minutes) > 15)) ||
       (input.operation === "connect" && (typeof input.scratch !== "string" || !path.isAbsolute(input.scratch))) ||
+      // A workflow seat connects only for one of its live runs, never on its own or through a host job.
+      ((workflowSeat(input.threadId) || input.runId !== undefined) && (input.operation !== "connect" ||
+        typeof input.runId !== "string" || liveWorkflowRuns.get(input.runId) !== input.threadId)) ||
       (input.operation === "revoke-host-copy" && (typeof input.jobId !== "string" || typeof input.copyId !== "string" || typeof input.token !== "string")) ||
       (input.operation === "reconcile-host-copies" && (typeof input.jobId !== "string" || !/^[A-Za-z0-9_-]{20,100}$/.test(input.jobId))))
       return refuse("The ActAs connection request is invalid.");
@@ -2182,7 +2228,9 @@ export async function startActAsCustody(stateDir: string, companyRoot?: string) 
     }
     const label = input.operation === "connect-host"
       ? "turnless-job " + input.threadId + " " + String(input.jobId ?? "") + " " + input.connection
-      : "turnless-seat " + input.threadId + " " + input.connection;
+      : typeof input.runId === "string"
+        ? "turnless-run " + String(input.runId) + " " + input.connection
+        : "turnless-seat " + input.threadId + " " + input.connection;
     if (input.operation === "connect-host" && (typeof input.jobId !== "string" || !/^[A-Za-z0-9_-]{20,100}$/.test(input.jobId)))
       return refuse("The private ActAs job reference is invalid.");
     const oldClientIds = new Set(clients.filter(old => object(old) && old.name === label && !old.revokedAt &&
@@ -2270,6 +2318,17 @@ export async function startActAsCustody(stateDir: string, companyRoot?: string) 
       identityId: template.identityId, token: minted.token, expiresAt: persistedExpiry }, null, 2) + "\n");
     for (const oldId of oldClientIds)
       await api("/clients/" + encodeURIComponent(oldId), "DELETE").catch(() => {});
+    if (typeof input.runId === "string") {
+      const run = input.runId;
+      if (liveWorkflowRuns.get(run) !== input.threadId) {
+        // The run ended while the copy was made: take it back at once.
+        await fs.unlink(file).catch(() => {});
+        await api("/clients/" + encodeURIComponent(mintedId), "DELETE").catch(() => {});
+        return refuse("The workflow run ended before its connection was ready.");
+      }
+      workflowRunCopies.set(run, [...(workflowRunCopies.get(run) ?? []).filter(copy => copy.file !== file),
+        { file, clientId: mintedId }]);
+    }
     return { path: file, expiresAt: new Date(persistedExpiry).toISOString() };
   }
   const server = createServer(async (request, response) => {

@@ -775,30 +775,25 @@ async function main() {
     (await refusal(seatTools.type(browser, { site: "probe", text: "nope" }))) === "password_field",
   );
 
-  // --- One submit at a time.
+  // --- Submits go through one after another.
   await seatTools.click(browser, { site: "probe", ...center(BOX.name) });
   const firstEnter = await seatTools.key(browser, { site: "probe", key: "Enter" });
-  const secondEnter = await refusal(seatTools.key(browser, { site: "probe", key: "Enter" }));
-  const clickSubmit = await refusal(seatTools.click(browser, { site: "probe", x: 480, y: 178 }));
   await sleep(500);
-  const submitsBefore = eventsWith("submit").length;
+  const secondEnter = await seatTools.key(browser, { site: "probe", key: "Enter" });
+  await sleep(500);
+  const clickSubmit = await seatTools.click(browser, { site: "probe", x: 480, y: 178 });
+  await sleep(500);
   await shot(browser, "probe", "s2-2-after-submit");
-  const thirdEnter = await seatTools.key(browser, { site: "probe", key: "Enter" });
-  await sleep(500);
   record(
-    "a submit locks further submits until a screenshot",
+    "a second submit goes through without a screenshot between",
     firstEnter.submitted &&
-      secondEnter === "submit_pending" &&
-      clickSubmit === "submit_pending" &&
-      submitsBefore === 1 &&
-      thirdEnter.submitted &&
-      eventsWith("submit").length === 2,
+      secondEnter.submitted &&
+      clickSubmit.submitted &&
+      eventsWith("submit").length === 3,
     {
       firstEnter,
       secondEnter,
       clickSubmit,
-      submitsBefore,
-      thirdEnter,
       submits: eventsWith("submit").length,
     },
   );

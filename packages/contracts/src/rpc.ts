@@ -17,7 +17,6 @@ import {
   TurnlessIssueReadInput,
   TurnlessIssueReadResult,
 } from "./turnlessIssues.ts";
-import { TurnlessMeetingListInput, TurnlessMeetingListResult, TurnlessMeetingTranscriptInput, TurnlessMeetingTranscriptResult, TurnlessMeetingMutationInput, TurnlessMeetingMutationResult } from "./turnlessMeetings.ts";
 import {
   TurnlessBrowserCloseInput,
   TurnlessBrowserCloseResult,
@@ -33,6 +32,7 @@ import {
   TurnlessMobileUnregisterDeviceInput,
   TurnlessUnlinkPhoneInput,
   TurnlessUnlinkPhoneResult,
+  TurnlessAccountSignInInput,
   TurnlessAccountSignInResult,
   TurnlessAccountState,
   TurnlessServiceAvailability,
@@ -118,6 +118,15 @@ import {
   AttachmentDeleteInput,
   AttachmentUploadSigningKeyError,
 } from "./assets.ts";
+import {
+  CAMERA_ANSWER_METHOD,
+  CAMERA_ANSWER_READY_METHOD,
+  CameraAnswerError,
+  CameraAnswerInput,
+  CameraAnswerReadyInput,
+  CameraAnswerReadyResult,
+  CameraAnswerResult,
+} from "./cameraAnswer.ts";
 import {
   GitActionProgressEvent,
   VcsSwitchRefInput,
@@ -331,6 +340,10 @@ export const WS_METHODS = {
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
   attachmentsDelete: "attachments.delete",
 
+  // One picture from the phone in, the answer in text out.
+  turnlessCameraAnswer: CAMERA_ANSWER_METHOD,
+  turnlessCameraAnswerReady: CAMERA_ANSWER_READY_METHOD,
+
   // Provider methods
   providerUploadFeedback: "provider.uploadFeedback",
   providerAuthStart: "provider.auth.start",
@@ -452,9 +465,6 @@ export const WS_METHODS = {
   turnlessHumanAnswer: "turnless.human.answer",
   turnlessHumanFix: "turnless.human.fix",
   turnlessHumanReply: "turnless.human.reply",
-  turnlessMeetingList: "turnless.meeting.list",
-  turnlessMeetingTranscript: "turnless.meeting.transcript",
-  turnlessMeetingMutate: "turnless.meeting.mutate",
   turnlessIssueList: "turnless.issue.list",
   turnlessIssueRead: "turnless.issue.read",
   turnlessHumanTeam: "turnless.human.team",
@@ -996,6 +1006,18 @@ const WsAttachmentsDeleteRpc = Rpc.make(WS_METHODS.attachmentsDelete, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsTurnlessCameraAnswerRpc = Rpc.make(WS_METHODS.turnlessCameraAnswer, {
+  payload: CameraAnswerInput,
+  success: CameraAnswerResult,
+  error: Schema.Union([CameraAnswerError, EnvironmentAuthorizationError]),
+});
+
+const WsTurnlessCameraAnswerReadyRpc = Rpc.make(WS_METHODS.turnlessCameraAnswerReady, {
+  payload: CameraAnswerReadyInput,
+  success: CameraAnswerReadyResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsProviderUploadFeedbackRpc = Rpc.make(WS_METHODS.providerUploadFeedback, {
   payload: ProviderUploadFeedbackInput,
   success: ProviderUploadFeedbackResult,
@@ -1430,9 +1452,6 @@ const WsTurnlessHumanReplyRpc = Rpc.make(WS_METHODS.turnlessHumanReply, {
   error: EnvironmentAuthorizationError,
 });
 
-const WsTurnlessMeetingListRpc = Rpc.make(WS_METHODS.turnlessMeetingList, { payload: TurnlessMeetingListInput, success: TurnlessMeetingListResult, error: EnvironmentAuthorizationError });
-const WsTurnlessMeetingTranscriptRpc = Rpc.make(WS_METHODS.turnlessMeetingTranscript, { payload: TurnlessMeetingTranscriptInput, success: TurnlessMeetingTranscriptResult, error: EnvironmentAuthorizationError });
-const WsTurnlessMeetingMutateRpc = Rpc.make(WS_METHODS.turnlessMeetingMutate, { payload: TurnlessMeetingMutationInput, success: TurnlessMeetingMutationResult, error: EnvironmentAuthorizationError });
 const WsTurnlessIssueListRpc = Rpc.make(WS_METHODS.turnlessIssueList, {
   payload: TurnlessIssueListInput,
   success: TurnlessIssueListResult,
@@ -1512,7 +1531,7 @@ const WsTurnlessUnlinkPhoneRpc = Rpc.make(WS_METHODS.turnlessUnlinkPhone, {
 });
 
 const WsTurnlessAccountSignInRpc = Rpc.make(WS_METHODS.turnlessAccountSignIn, {
-  payload: Schema.Struct({}),
+  payload: TurnlessAccountSignInInput,
   success: TurnlessAccountSignInResult,
   error: EnvironmentAuthorizationError,
 });
@@ -1613,9 +1632,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsTurnlessHumanAnswerRpc,
   WsTurnlessHumanFixRpc,
   WsTurnlessHumanReplyRpc,
-  WsTurnlessMeetingListRpc,
-  WsTurnlessMeetingTranscriptRpc,
-  WsTurnlessMeetingMutateRpc,
   WsTurnlessIssueListRpc,
   WsTurnlessIssueReadRpc,
   WsTurnlessHumanTeamRpc,
@@ -1694,6 +1710,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsAssetsCreateUrlRpc,
   WsAttachmentsCreateUploadUrlRpc,
   WsAttachmentsDeleteRpc,
+  WsTurnlessCameraAnswerRpc,
+  WsTurnlessCameraAnswerReadyRpc,
   WsProviderUploadFeedbackRpc,
   WsSubscribeVcsStatusRpc,
   WsVcsPullRpc,

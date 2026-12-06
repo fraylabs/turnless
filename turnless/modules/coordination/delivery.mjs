@@ -6,7 +6,14 @@
 import { ISSUE_WAKE_PREFIX } from "./issues.mjs";
 import { ANNOUNCEMENT_COPY_PREFIX } from "./announcements.mjs";
 import { messageBounceBody, queueMessage } from "./messages.mjs";
-import { blockTask, enqueueTaskEvent, taskEventEligibility, taskHistory } from "./tasks.mjs";
+import {
+  blockTask,
+  enqueueTaskEvent,
+  releaseChildWait,
+  releaseReadyTaskWaits,
+  taskEventEligibility,
+  taskHistory,
+} from "./tasks.mjs";
 import { workflowBrief } from "./workflow-steps.mjs";
 import { formatTaskWake } from "./task-wake.mjs";
 import { meetingDeliveryContext, settleMeetingDelivery } from "./meetings.mjs";
@@ -111,8 +118,12 @@ export function beginDelivery(store, eventId) {
   });
 }
 
-/** The task text for a started delivery, before the app adds messages and memory. */
-export function deliveryPrompt(store, eventId) {
+/**
+ * The task text for a started delivery, before the app adds messages and memory.
+ * `finishes` (an issues-only Board): the turn ending finishes the work, so the
+ * text asks for no task.dispose.
+ */
+export function deliveryPrompt(store, eventId, { finishes = false } = {}) {
   const event = eventRow(store, eventId);
   const message = store.get(event.task_id);
   const task = store.db
@@ -146,6 +157,7 @@ export function deliveryPrompt(store, eventId) {
     answer: answer ? JSON.parse(answer.payload).answer : null,
     answerBy: answer ? JSON.parse(answer.payload).answeredBy : null,
     children,
+    finishes,
   });
 }
 
@@ -253,11 +265,12 @@ export function startedDeliveries(store, projectId) {
  * busy agent, which are not failures of the task. `revivable` marks a requeue
  * whose turn may still be running (app restart, hung turn): until the task is
  * redelivered, that turn's owner may still record its result (see disposeTask).
+ * `finishes` (an issues-only Board): a turn that `completed` finishes the work.
  */
 export function endDelivery(
   store,
   eventId,
-  { cause, counts = true, revivable = false, completed = false },
+  { cause, counts = true, revivable = false, completed = false, finishes = false },
 ) {
   return store.tx(() => {
     const event = eventRow(store, eventId);
@@ -270,6 +283,7 @@ export function endDelivery(
     if (event.reason === "question")
       return endQuestion(store, event, task, cause, counts, completed);
     store.db.prepare("UPDATE turnless_task_events SET state='cancelled' WHERE id=?").run(eventId);
+    if (completed && finishes) return finish(store, task, cause);
     const revived = revivable
       ? { version: task.version, turnId: receiptOf(event).turnId ?? null, cause }
       : null;
@@ -298,6 +312,33 @@ function requeue(store, task, cause, counts, revivable = null) {
   history(store, updated, "requeued", { cause, retries });
   enqueueTaskEvent(store, updated, "continue", updated.owner, revivable ? { revivable } : null);
   return { state: "queued", taskId: task.id, retries };
+}
+
+export const FINISHED_RESULT = "Finished when its turn ended.";
+
+function finish(store, task, cause) {
+  store.db
+    .prepare(
+      "UPDATE turnless_task_events SET state='cancelled' WHERE task_id=? AND state IN ('queued','started','claimed','unknown')",
+    )
+    .run(task.id);
+  store.db
+    .prepare(`UPDATE turnless_tasks SET state='done',version=version+1,question=NULL,result=?,
+    next_action=NULL,turn_id=NULL,disposition_reminders=0,retry_at=NULL,updated_at=? WHERE id=?`)
+    .run(FINISHED_RESULT, store.now(), task.id);
+  store.db
+    .prepare(
+      "INSERT INTO turnless_task_scratch_manifests(task_id,final_state,version,written_at) VALUES(?,?,?,NULL)",
+    )
+    .run(task.id, "done", task.version + 1);
+  setStatus(store, task.id, "done");
+  history(store, taskRow(store, task.id), "finished", { cause });
+  const link = store.db
+    .prepare("SELECT parent_id FROM turnless_task_links WHERE child_id=?")
+    .get(task.id);
+  if (link?.parent_id) releaseChildWait(store, link.parent_id);
+  releaseReadyTaskWaits(store, task.project_id, task.id);
+  return { state: "done", taskId: task.id };
 }
 
 function block(store, task, cause) {
@@ -523,6 +564,7 @@ export function beginMessageDelivery(
     measure = (text) => text.length,
     messageOnly = false,
     midTurn = false,
+    issuesOnly = false,
   } = {},
 ) {
   const shortenFirst = commandId === null;
@@ -536,7 +578,7 @@ export function beginMessageDelivery(
     if (!rows.length && commandId === null) return null;
     const groups = groupMessageWakes(rows);
     const pack = (budget, canShorten = shortenFirst) => {
-      const options = { measure, shortenFirst: canShorten, messageOnly, midTurn };
+      const options = { measure, shortenFirst: canShorten, messageOnly, midTurn, issuesOnly };
       const result = packMessages(store, groups, budget, options);
       if (!midTurn || result.included.some((group) => group.urgent)) return result;
       // An urgent message can be behind an idle backlog. Send urgent groups now.

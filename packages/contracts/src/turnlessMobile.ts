@@ -21,8 +21,6 @@ export const TURNLESS_PUSH_DATA = {
   environmentId: "turnlessTodoEnvironmentId",
   itemId: "turnlessItemId",
   doneTaskId: "turnlessDoneTaskId",
-  meetingId: "turnlessMeetingId",
-  meetingProjectId: "turnlessMeetingProjectId",
 } as const;
 
 export const TurnlessMobileApsEnvironment = Schema.Literals(["production", "sandbox"]);
@@ -70,11 +68,24 @@ export const TurnlessUnlinkPhoneResult = Schema.Struct({
 });
 export type TurnlessUnlinkPhoneResult = typeof TurnlessUnlinkPhoneResult.Type;
 
-/** Google sign-in on this Mac: the browser opens, then the Mac's phones link from the account. */
+/**
+ * How this Mac signs in, the same three ways as the phone. Google and Apple open the browser. Email
+ * is two calls: the address alone mails a code; the address with the code signs in.
+ */
+export const TurnlessAccountSignInInput = Schema.Struct({
+  method: Schema.optional(Schema.Literals(["google", "apple", "email"])),
+  email: Schema.optional(Schema.String.check(Schema.isMaxLength(254))),
+  code: Schema.optional(Schema.String.check(Schema.isMaxLength(16))),
+});
+export type TurnlessAccountSignInInput = typeof TurnlessAccountSignInInput.Type;
+
+/** A sign-in on this Mac: the browser or a mailed code, then the Mac's phones link from the account. */
 export const TurnlessAccountSignInResult = Schema.Struct({
   signedIn: Schema.Boolean,
   /** Plain-language reason when signedIn is false. */
   reason: Schema.NullOr(Schema.String),
+  /** True when an email code was sent and the Mac now waits for it. */
+  codeSent: Schema.optional(Schema.Boolean),
 });
 export type TurnlessAccountSignInResult = typeof TurnlessAccountSignInResult.Type;
 

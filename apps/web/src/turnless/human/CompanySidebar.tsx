@@ -56,8 +56,7 @@ import {
 } from "./CompanyList.logic";
 import { CompanyHeader } from "./CompanyHeader";
 import { GlobeLink } from "./GlobeLink";
-import { AgentListItem, ListTabs, MeetingRow, StateDot } from "./CompanyListParts";
-import { useMeetingFeed } from "./MeetingFeed";
+import { AgentListItem, ListTabs, StateDot } from "./CompanyListParts";
 import { ThreadRolePicker } from "./ThreadRolePicker";
 import { CompanyFolderEntry, FolderPathEntry } from "./CompanyFolderEntry";
 import { toastManager } from "../../components/ui/toast";
@@ -140,7 +139,6 @@ export function CompanySidebar({
     .map((thread) => withNativeWait(teamRowOf(thread), thread));
   const attention = attentionCount(characterRows);
   const agentRows = runningAgentRows(characterRows);
-  const openMeetings = useMeetingFeed().meetings.filter((room) => room.state === "open");
   const byKey = useMemo(
     () => new Map(live.map((thread) => [teamThreadKey(thread.environmentId, thread.id), thread])),
     [live],
@@ -313,9 +311,6 @@ export function CompanySidebar({
           ) : null}
           {tab === "chats" ? (
             <ul aria-label="Chats" className="grid gap-0.5">
-              {openMeetings.map((room) => (
-                <MeetingRow key={room.id} room={room} />
-              ))}
               <SortableContext
                 items={keysOf(pinnedChats.map((chat) => chat.thread))}
                 strategy={verticalListSortingStrategy}

@@ -84,7 +84,15 @@ function objectValue(value: unknown): Record<string, unknown> {
     : {};
 }
 
-/** Called with the private profile offline, before either browser starts. */
+/** Where the agent browser saves downloads: inside its private profile (mode 700). */
+export function browserDownloadsDir(profileDir: string): string {
+  return NodePath.join(profileDir, "Downloads");
+}
+
+/**
+ * Called with the private profile offline, before either browser starts: camera and
+ * microphone, and downloads saved without a prompt to the profile's Downloads folder.
+ */
 export function configureBrowserMedia(
   profileDir: string,
   camera: "block" | "ask",
@@ -110,6 +118,15 @@ export function configureBrowserMedia(
   settings.exceptions = exceptions;
   profile.content_settings = settings;
   preferences.profile = profile;
+  const downloads = browserDownloadsDir(profileDir);
+  NodeFS.mkdirSync(downloads, { recursive: true, mode: 0o700 });
+  preferences.download = {
+    ...objectValue(preferences.download),
+    default_directory: downloads,
+    prompt_for_download: false,
+    directory_upgrade: true,
+  };
+  preferences.savefile = { ...objectValue(preferences.savefile), default_directory: downloads };
   const temporary = `${file}.turnless-writing`;
   NodeFS.rmSync(temporary, { force: true });
   try {

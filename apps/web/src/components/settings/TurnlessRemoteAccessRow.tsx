@@ -12,8 +12,8 @@ import { remoteAccessDescription } from "./TurnlessRemoteAccessRow.logic";
 const STARTING_POLL_MS = 3_000;
 
 /**
- * "Reach from anywhere": this Mac's named Cloudflare tunnel, provisioned by
- * relay.turnless.sh, so a paired phone works off the home network. No Cloudflare account.
+ * "Reach from anywhere": this Mac's address on Turnless's relay, so a phone signed in to the same
+ * account works off the home network with no code to scan.
  */
 export function TurnlessRemoteAccessRow(props: {
   readonly environmentId: EnvironmentId;

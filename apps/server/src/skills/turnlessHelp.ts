@@ -1,3 +1,5 @@
+import { INTERNAL_TOOLS_INCLUDED } from "@t3tools/contracts";
+
 /**
  * The turnless help, split by group. The guide (turnless-help.md) opens with a short
  * intro, then one `## <group>: <Title>` section per group below. Plain help is the
@@ -10,7 +12,6 @@ export const HELP_GROUPS = [
   "memory",
   "issues",
   "skills",
-  "meetings",
   "schedules",
   "actas",
   "browser",
@@ -18,6 +19,17 @@ export const HELP_GROUPS = [
   "computer",
 ] as const;
 export type HelpGroup = (typeof HELP_GROUPS)[number];
+
+/** Groups that need the company's own machinery; builds without internal tools have none of them. */
+const INTERNAL_HELP_GROUPS: ReadonlySet<HelpGroup> = new Set(["actas", "boat", "computer"]);
+
+export const helpGroupVisible = (group: HelpGroup, internalTools = INTERNAL_TOOLS_INCLUDED) =>
+  internalTools || !INTERNAL_HELP_GROUPS.has(group);
+
+/** The groups this build offers. */
+export const VISIBLE_HELP_GROUPS: ReadonlyArray<HelpGroup> = HELP_GROUPS.filter((group) =>
+  helpGroupVisible(group),
+);
 
 /** Every turnless command except help, in exactly one group. */
 export const HELP_GROUP_COMMANDS: Readonly<Record<HelpGroup, ReadonlyArray<string>>> = {
@@ -67,13 +79,9 @@ export const HELP_GROUP_COMMANDS: Readonly<Record<HelpGroup, ReadonlyArray<strin
     "thread.runtime.set",
     "accounts.get",
     "write-boundary.set",
-    "project.create",
-    "project.scratch",
   ],
   memory: [
     "history.search",
-    "history.view",
-    "history.zoom",
     "decision.list",
     "decision.record",
     "notes.read",
@@ -86,20 +94,6 @@ export const HELP_GROUP_COMMANDS: Readonly<Record<HelpGroup, ReadonlyArray<strin
     "company.write",
   ],
   issues: [
-    "workflow.list",
-    "workflow.read",
-    "workflow.propose",
-    "issue.draft",
-    "issue.readDraft",
-    "issue.editDraft",
-    "issue.dropDraft",
-    "issue.publishDraft",
-    "step.source",
-    "step.handIn",
-    "pr.read",
-    "pr.open",
-    "pr.requestReviewer",
-    "pr.merge",
     "issue.list",
     "issue.read",
     "issue.open",
@@ -108,10 +102,6 @@ export const HELP_GROUP_COMMANDS: Readonly<Record<HelpGroup, ReadonlyArray<strin
     "issue.close",
     "issue.reopen",
     "issue.update",
-    "outcome.create",
-    "outcome.update",
-    "outcome.list",
-    "outcome.get",
   ],
   skills: [
     "skills.list",
@@ -125,8 +115,10 @@ export const HELP_GROUP_COMMANDS: Readonly<Record<HelpGroup, ReadonlyArray<strin
     "skills.accept",
     "skills.decline",
     "skills.runs",
+    "folder.plan",
+    "folder.apply",
+    "folder.run",
   ],
-  meetings: ["meeting.start", "meeting.say", "meeting.read", "meeting.close"],
   schedules: ["schedule.create", "schedule.get", "schedule.list", "schedule.update"],
   actas: [
     "actas.connect",
@@ -149,6 +141,12 @@ export const HELP_GROUP_COMMANDS: Readonly<Record<HelpGroup, ReadonlyArray<strin
     "computerUse.receipt.reconcile",
   ],
 };
+
+/** A command from a group this build does not offer. */
+export function commandHidden(command: string, internalTools = INTERNAL_TOOLS_INCLUDED): boolean {
+  if (internalTools) return false;
+  return [...INTERNAL_HELP_GROUPS].some((group) => HELP_GROUP_COMMANDS[group].includes(command));
+}
 
 const GROUP_HEADING = /^## ([a-z]+): (.*)$/gm;
 
@@ -177,13 +175,18 @@ export function helpIndex(
   guide: string,
   commandsFor: (group: HelpGroup) => ReadonlyArray<string>,
   unavailable: Partial<Record<HelpGroup, string>> = {},
+  internalTools = INTERNAL_TOOLS_INCLUDED,
 ): string {
   const { intro, sections } = splitGuide(guide);
-  const lines = HELP_GROUPS.map((group) => {
-    const title = sections.find((section) => section.group === group)?.title ?? group;
+  // A group this Board left without a section or commands (an issues-only Board's
+  // meetings) is not listed; internal groups are hidden from the public build.
+  const lines = HELP_GROUPS.filter((group) => helpGroupVisible(group, internalTools)).flatMap((group) => {
+    const section = sections.find((entry) => entry.group === group);
     const commands = commandsFor(group);
+    if (!section && commands.length === 0 && !unavailable[group]) return [];
+    const title = section?.title ?? group;
     const detail = commands.length > 0 ? commands.join(", ") : unavailable[group];
-    return `- ${group} (${title})${detail ? `: ${detail}` : ""}`;
+    return [`- ${group} (${title})${detail ? `: ${detail}` : ""}`];
   });
   return `${intro}\n\nGroups:\n${lines.join("\n")}\n`;
 }

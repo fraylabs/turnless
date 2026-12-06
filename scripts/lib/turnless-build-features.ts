@@ -6,12 +6,14 @@ import { readTurnlessBrand } from "./turnless-brand.ts";
 export interface TurnlessBuildIdentity {
   readonly subscriptionPoolingIncluded?: boolean;
   readonly devOpenMcp?: boolean;
+  readonly internalTools?: boolean;
   readonly domains?: { readonly site: string; readonly relay: string; readonly updates: string };
 }
 
 export interface TurnlessBuildFeatures {
   readonly subscriptionPoolingIncluded: boolean;
   readonly devOpenMcp: boolean;
+  readonly internalTools: boolean;
 }
 
 export function subscriptionPoolingIncluded(
@@ -28,6 +30,13 @@ export function devOpenMcpIncluded(
   return !qa && identity.devOpenMcp === true;
 }
 
+// The company's own machinery (remote machine, delegated accounts, credential filling, Mac
+// window control, phone relay, extra providers and packs). On unless a brand profile turns it
+// off; the public profile does, so strangers never see tools that need our setup.
+export function internalToolsIncluded(identity: { readonly internalTools?: boolean }, qa = false) {
+  return !qa && identity.internalTools !== false;
+}
+
 export function turnlessBuildFeatures(
   identity: TurnlessBuildIdentity,
   qa = false,
@@ -35,6 +44,7 @@ export function turnlessBuildFeatures(
   return {
     subscriptionPoolingIncluded: subscriptionPoolingIncluded(identity, qa),
     devOpenMcp: devOpenMcpIncluded(identity, qa),
+    internalTools: internalToolsIncluded(identity, qa),
   };
 }
 
@@ -47,6 +57,7 @@ export function turnlessDefinesForBrand(
   return {
     __TURNLESS_SUBSCRIPTION_POOLING__: JSON.stringify(features.subscriptionPoolingIncluded),
     __TURNLESS_DEV_OPEN_MCP__: JSON.stringify(features.devOpenMcp),
+    __TURNLESS_INTERNAL_TOOLS__: JSON.stringify(features.internalTools),
     // Set by turnless/build.mjs from the vault; empty means no Google Desktop client in this build.
     __TURNLESS_GOOGLE_DESKTOP_CLIENT__: JSON.stringify(googleDesktopClientJson),
     // Only brand-built bundles carry domains; unbundled tests use the contracts default.

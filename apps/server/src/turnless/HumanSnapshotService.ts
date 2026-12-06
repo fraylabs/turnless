@@ -3,7 +3,6 @@
 import { workflowGitHub } from "../pullRequest/WorkflowGitHub.ts";
 import { workflowFallbackContext } from "../../../../turnless/modules/coordination/workflow-actions.mjs";
 import { TurnlessHumanFixInput } from "@t3tools/contracts";
-import { TurnlessMeetingListResult, TurnlessMeetingTranscriptResult } from "@t3tools/contracts";
 import {
   TurnlessIssueListResult,
   TurnlessIssueReadResult,
@@ -24,36 +23,20 @@ import type {
   TurnlessMemoryDecisions,
   TurnlessMemorySearch,
   TurnlessMemorySearchResult,
-  TurnlessMeetingMutationInput,
-  TurnlessMeetingMutationResult,
-  TurnlessMeetingListInput,
-  TurnlessMeetingTranscriptInput,
   TurnlessIssueListInput,
   TurnlessIssueRow,
   TurnlessIssueReadInput,
 } from "@t3tools/contracts";
 import {
-  humanMeetingStart,
-  humanMeetingSay,
-  humanMeetingClose,
-  humanMeetingDecision,
-  humanMeetingRooms,
-  humanMeetingTranscript,
-  humanMeetingMentions,
-} from "../../../../turnless/modules/coordination/meeting-human.mjs";
-import {
   humanIssueList,
   humanIssueRead,
 } from "../../../../turnless/modules/coordination/issue-human.mjs";
-import { installWorkSchema } from "../../../../turnless/modules/coordination/work-schema.mjs";
-import { meetingLinkForBoard } from "../coordination/MeetingLinkRelay.ts";
 import { reconcileDeliveredSecretNotices } from "./deliveredSecretNotices.ts";
 import { HostProcessPlatform } from "@t3tools/shared/hostProcess";
 import { DeliveredSecretStore } from "./secretDelivery.ts";
 import { answerHumanTask } from "../../../../turnless/modules/coordination/tasks.mjs";
 import { replyAsHuman } from "../../../../turnless/modules/coordination/messages.mjs";
 import { setHumanTeamMembership } from "../../../../turnless/modules/coordination/roster.mjs";
-import { readRoster } from "../../../../turnless/modules/coordination/roster.mjs";
 import {
   boardDecisions,
   searchBoard,
@@ -97,7 +80,7 @@ import * as Stream from "effect/Stream";
 
 import { offInboxDeliveryStatus } from "../coordination/InboxDeliveryStatus.ts";
 import { BoardViewFailure, BoardViewService } from "../board/BoardViewService.ts";
-import { boardSides, companyBasicsRoot, companyProjectIds } from "../board/CompanyDirectory.ts";
+import { boardSides, companyProjectIds } from "../board/CompanyDirectory.ts";
 import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { ThreadBackgroundLivenessService } from "../orchestration/ThreadBackgroundLiveness.ts";
@@ -251,15 +234,10 @@ export class TurnlessHumanService extends Context.Service<
     readonly answer: (input: TurnlessHumanAnswerInput) => Effect.Effect<TurnlessHumanReceipt>;
     /** The user writes a reply to one Board message; it posts as the human, once per mutation ID. */
     readonly reply: (input: TurnlessHumanReplyInput) => Effect.Effect<TurnlessHumanReceipt>;
-    readonly meetingList: (input: TurnlessMeetingListInput) => Effect.Effect<TurnlessMeetingListResult>;
-    readonly meetingTranscript: (input: TurnlessMeetingTranscriptInput) => Effect.Effect<TurnlessMeetingTranscriptResult>;
-    readonly meetingMutate: (input: TurnlessMeetingMutationInput) => Effect.Effect<TurnlessMeetingMutationResult>;
     /** Company issues, read-only for the person: open or closed, with search. */
     readonly issueList: (input: TurnlessIssueListInput) => Effect.Effect<TurnlessIssueListResult>;
     /** One issue with its whole timeline. */
     readonly issueRead: (input: TurnlessIssueReadInput) => Effect.Effect<TurnlessIssueReadResult>;
-    /** Internal notifier metadata; no meeting text leaves the host. */
-    readonly meetingMentions: Effect.Effect<ReadonlyArray<{id:string;meetingId:string;projectId:string;title:string;author:string}> | null>;
     /** The user puts one chat on its project's team or takes it off (a roster.put). */
     readonly team: (input: TurnlessHumanTeamInput) => Effect.Effect<TurnlessHumanReceipt>;
     /** Whether an earlier answer with this mutation ID was recorded. */
@@ -489,7 +467,7 @@ export const maskHumanSnapshot = (result: TurnlessHumanSnapshot): TurnlessHumanS
         health: { ...result.health, summary: maskSecrets(result.health.summary) },
       };
 
-/** How long one Meetings or Issues read is shared across a company's projects. */
+/** How long one Issues read is shared across a company's projects. */
 const SHARED_LIST_READ = "2 seconds";
 
 export const make = Effect.gen(function* () {
@@ -509,7 +487,7 @@ export const make = Effect.gen(function* () {
     ? Effect.sync(offInboxDeliveryStatus)
     : startup.value.getDeliveryStatus;
 
-  // The user's Meetings and Issues views poll once per project every 10 s, and a
+  // The user's Issues view polls once per project every 10 s, and a
   // company's projects share one Board database. Each database is read once per
   // short window and every project gets its part of that read, so N projects cost
   // one shell snapshot and one Board read per cycle instead of N (#14). The user's writes invalidate the shared reads so their next view includes the change.
@@ -525,20 +503,6 @@ export const make = Effect.gen(function* () {
           : Effect.succeed({ first, attached });
       }),
     );
-  const meetingReads = yield* Cache.make({
-    capacity: 16,
-    lookup: (database: string) =>
-      Effect.gen(function* () {
-        const snapshot = yield* query.getShellSnapshot();
-        const { first, attached } = yield* firstProjectOf(database);
-        return yield* board.humanReadProject(first, (store) => ({
-          threads: snapshot.threads,
-          rooms: humanMeetingRooms(store) as ReadonlyArray<{ readonly project_id?: unknown }>,
-          members: readRoster(store, first, snapshot.threads, attached).members,
-        }));
-      }),
-    timeToLive: SHARED_LIST_READ,
-  });
   const issueReads = yield* Cache.make({
     capacity: 64,
     lookup: (key: string) =>
@@ -568,14 +532,8 @@ export const make = Effect.gen(function* () {
     board
       .humanWrite(projectId, use)
       .pipe(
-        Effect.ensuring(
-          Effect.andThen(Cache.invalidateAll(meetingReads), Cache.invalidateAll(issueReads)),
-        ),
+        Effect.ensuring(Cache.invalidateAll(issueReads)),
       );
-
-  // The notifier reads its snapshot and mentions together, sharing the same
-  // Board handles instead of opening every Board twice on each poll.
-  let notifierMentions: ReadonlyArray<{id:string;meetingId:string;projectId:string;title:string;author:string}> | null = null;
 
   const full = (epoch: string, companyId?: string) =>
     Effect.gen(function* () {
@@ -608,14 +566,8 @@ export const make = Effect.gen(function* () {
           ),
           integrations: readSafely(() => listIntegrations(store, { projectId })),
           schedules: readSafely(() => activeScheduleRuns(store, projectId)),
-          ...(epoch === NOTIFIER_EPOCH && !companyId ? { mentions: readSafely(() => humanMeetingMentions(store, projectId)) } : {}),
         };
       });
-      if (epoch === NOTIFIER_EPOCH && !companyId) {
-        notifierMentions = boardRead.projects.flatMap(project =>
-          (project.value?.mentions?.value ?? []).map(item => ({ ...item, title: maskSecrets(item.title), author: maskSecrets(item.author) })),
-        );
-      }
       const members = boardRead.projects.flatMap(
         (project) => project.value?.facts.value?.members ?? [],
       );
@@ -860,92 +812,6 @@ export const make = Effect.gen(function* () {
           });
         }),
       );
-  const meetingList = (input: TurnlessMeetingListInput) =>
-    Effect.gen(function* () {
-      const { database, boards } = yield* databaseOf(input.projectId);
-      const shared = yield* Cache.get(meetingReads, database);
-      const link = yield* Effect.sync(() => {
-        try {
-          const root = process.env.TURNLESS_EXPERIMENT_ROOT;
-          return root
-            ? meetingLinkForBoard(root, input.projectId, boards, shared.threads)
-            : undefined;
-        } catch {
-          return undefined;
-        }
-      });
-      const options = shared.members.map((member) => ({
-        id: member.id,
-        title: maskSecrets(member.title),
-        role: member.role,
-      }));
-      if (link) {
-        options.push({ id: link.alias, title: maskSecrets(link.title), role: "Meeting link" });
-      }
-      const project = {
-        meetings: shared.rooms.filter((room) => room.project_id === input.projectId),
-        options,
-      };
-      const result = yield* Schema.decodeUnknownEffect(TurnlessMeetingListResult)({
-        status: "ready",
-        ...project,
-      });
-      return result.status === "ready"
-        ? {
-            ...result,
-            meetings: result.meetings.map((room) => ({
-              ...room,
-              title: maskSecrets(room.title),
-              last: room.last
-                ? {
-                    ...room.last,
-                    body: maskSecrets(room.last.body),
-                    author_name: maskSecrets(room.last.author_name),
-                  }
-                : null,
-            })),
-          }
-        : result;
-    }).pipe(
-      Effect.orElseSucceed(() => ({
-        status: "unavailable" as const,
-        reason: "Meetings are unavailable.",
-      })),
-    );
-  const meetingTranscript = (input: TurnlessMeetingTranscriptInput) =>
-    humanWrite(input.projectId, (store) =>
-      humanMeetingTranscript(store, input.projectId, input.meeting),
-    ).pipe(
-      Effect.map((view) => {
-        try {
-          const result = Schema.decodeUnknownSync(TurnlessMeetingTranscriptResult)({
-            status: "ready",
-            ...(view as object),
-          });
-          return result.status === "ready"
-            ? {
-                ...result,
-                meeting: { ...result.meeting, title: maskSecrets(result.meeting.title) },
-                members: result.members.map((member) => ({
-                  ...member,
-                  display_name: maskSecrets(member.display_name),
-                })),
-                lines: result.lines.map((line) => ({
-                  ...line,
-                  body: maskSecrets(line.body),
-                  author_name: maskSecrets(line.author_name),
-                })),
-              }
-            : result;
-        } catch {
-          return { status: "unavailable" as const, reason: "This meeting is unavailable." };
-        }
-      }),
-      Effect.orElseSucceed(() => ({
-        status: "unavailable" as const,
-        reason: "This meeting is unavailable.",
-      })),
-    );
   const issueList = (input: TurnlessIssueListInput) =>
     databaseOf(input.projectId)
       .pipe(
@@ -1028,74 +894,6 @@ export const make = Effect.gen(function* () {
           reason: "This issue is unavailable.",
         })),
       );
-  const meetingMentions = Effect.sync(() => notifierMentions);
-  const meetingMutate = (input: TurnlessMeetingMutationInput) =>
-    Effect.gen(function* () {
-      if (input.action === "start") {
-        const snapshot = yield* query.getShellSnapshot();
-        const boards = yield* board.listProjects();
-        const database = boards.find((b) => b.projectId === input.projectId)?.database;
-        if (!database)
-          return {
-            mutationId: input.mutationId,
-            status: "rejected" as const,
-            explanation: "This project is unavailable.",
-          };
-        const attachedProjectIds = new Set(
-          boards.filter((b) => b.database === database).map((b) => b.projectId),
-        );
-        const root = process.env.TURNLESS_EXPERIMENT_ROOT;
-        const meetingLink = yield* Effect.sync(() => {
-          try {
-            return root
-              ? meetingLinkForBoard(root, input.projectId, boards, snapshot.threads)
-              : undefined;
-          } catch {
-            return undefined;
-          }
-        });
-        const meeting = yield* humanWrite(input.projectId, (store) => {
-          installWorkSchema(store);
-          return humanMeetingStart(store, input.projectId, input, {
-            rosterThreads: snapshot.threads,
-            attachedProjectIds,
-            ...(meetingLink ? { meetingLink } : {}),
-            ...(root ? { companyRoot: companyBasicsRoot(root, input.projectId) } : {}),
-          }) as { id: string };
-        });
-        return {
-          mutationId: input.mutationId,
-          status: "accepted" as const,
-          explanation: "Meeting started.",
-          meetingId: meeting.id,
-        };
-      }
-      const result = yield* humanWrite(input.projectId, (store) => {
-        if (input.action === "say") return humanMeetingSay(store, input.projectId, input);
-        if (input.action === "close")
-          return humanMeetingClose(store, input.projectId, input.meeting);
-        return humanMeetingDecision(store, input.projectId, input.meeting, input.line);
-      });
-      return {
-        mutationId: input.mutationId,
-        status: "accepted" as const,
-        explanation:
-          input.action === "decision"
-            ? "Decision recorded."
-            : input.action === "close"
-              ? "Meeting closed."
-              : "Sent.",
-        ...(input.action === "decision" ? { decisionId: result as string } : {}),
-      };
-    }).pipe(
-      Effect.catch(() =>
-        Effect.succeed({
-          mutationId: input.mutationId,
-          status: "rejected" as const,
-          explanation: "The meeting action could not be completed.",
-        }),
-      ),
-    );
   const team = (input: TurnlessHumanTeamInput) =>
     Effect.gen(function* () {
       const active = yield* query.getShellSnapshot();
@@ -1396,10 +1194,6 @@ export const make = Effect.gen(function* () {
     events,
     answer,
     reply,
-    meetingList,
-    meetingTranscript,
-    meetingMutate,
-    meetingMentions,
     issueList,
     issueRead,
     team,

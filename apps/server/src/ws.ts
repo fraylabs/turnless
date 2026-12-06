@@ -137,6 +137,12 @@ import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
 import { deletePendingAttachment, issueAttachmentUploadUrl } from "./assets/AttachmentUpload.ts";
+import {
+  answerFromPicture,
+  type CameraAnswerDeps,
+  prepareForPicture,
+} from "./turnless/cameraAnswer.ts";
+import { makeTextGenerationFromRegistry } from "./textGeneration/TextGeneration.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
@@ -659,6 +665,14 @@ const makeWsRpcLayer = (
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+      const cameraAnswerDeps: CameraAnswerDeps = {
+        providers: providerRegistry.getProviders,
+        settings: serverSettings.getSettings,
+        textGeneration: makeTextGenerationFromRegistry(
+          providerInstances,
+          serverSettings.getSettings.pipe(Effect.map((s) => s.codexSubscriptionPolicy)),
+        ),
+      };
       const canReplayPersistedRange = Effect.fnUntraced(function* (
         afterSequence: number,
         headSequence: number,
@@ -2506,8 +2520,8 @@ const makeWsRpcLayer = (
               "rpc.aggregate": "turnless",
             },
           ),
-        [WS_METHODS.turnlessAccountSignIn]: () =>
-          observeRpcEffect(WS_METHODS.turnlessAccountSignIn, turnlessMobile.signInToAccount, {
+        [WS_METHODS.turnlessAccountSignIn]: (input) =>
+          observeRpcEffect(WS_METHODS.turnlessAccountSignIn, turnlessMobile.signInToAccount(input), {
             "rpc.aggregate": "turnless",
           }),
         [WS_METHODS.turnlessAccountGet]: () =>
@@ -2563,12 +2577,6 @@ const makeWsRpcLayer = (
           observeRpcEffect(WS_METHODS.turnlessHumanReply, turnlessHuman.reply(input), {
             "rpc.aggregate": "turnless",
           }),
-        [WS_METHODS.turnlessMeetingList]: (input) =>
-          observeRpcEffect(WS_METHODS.turnlessMeetingList, turnlessHuman.meetingList(input), { "rpc.aggregate": "turnless" }),
-        [WS_METHODS.turnlessMeetingTranscript]: (input) =>
-          observeRpcEffect(WS_METHODS.turnlessMeetingTranscript, turnlessHuman.meetingTranscript(input), { "rpc.aggregate": "turnless" }),
-        [WS_METHODS.turnlessMeetingMutate]: (input) =>
-          observeRpcEffect(WS_METHODS.turnlessMeetingMutate, turnlessHuman.meetingMutate(input), { "rpc.aggregate": "turnless" }),
         [WS_METHODS.turnlessIssueList]: (input) =>
           observeRpcEffect(WS_METHODS.turnlessIssueList, turnlessHuman.issueList(input), {
             "rpc.aggregate": "turnless",
@@ -2812,6 +2820,18 @@ const makeWsRpcLayer = (
             WS_METHODS.attachmentsDelete,
             deletePendingAttachment(input.attachmentId),
             { "rpc.aggregate": "workspace" },
+          ),
+        [WS_METHODS.turnlessCameraAnswer]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.turnlessCameraAnswer,
+            answerFromPicture(input, cameraAnswerDeps),
+            { "rpc.aggregate": "turnless" },
+          ),
+        [WS_METHODS.turnlessCameraAnswerReady]: () =>
+          observeRpcEffect(
+            WS_METHODS.turnlessCameraAnswerReady,
+            prepareForPicture(cameraAnswerDeps),
+            { "rpc.aggregate": "turnless" },
           ),
         [WS_METHODS.agentSessionsScan]: () =>
           observeRpcEffect(WS_METHODS.agentSessionsScan, agentSessionScanner.scan, {

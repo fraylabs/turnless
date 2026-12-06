@@ -18,7 +18,11 @@ export interface TurnlessTaskMessage {
 const HEADER = /^Turnless (assignment|resume|question) · (\S+) v(\d+)(?: · (.+))?$/;
 // Only instructions for the agent's own tools fold away. Anything describing scope or
 // limits (including the access summary) stays visible: a person may need it.
-const PROTOCOL = [/^End with task\.dispose\(/, /^Reply with task\.answer\(/];
+const PROTOCOL = [
+  /^End with task\.dispose\(/,
+  /^Reply with task\.answer\(/,
+  /^When your turn ends, this work is finished\./,
+];
 
 export function parseTurnlessTaskMessage(text: string): TurnlessTaskMessage | null {
   const paragraphs = text.trim().split(/\n{2,}/);

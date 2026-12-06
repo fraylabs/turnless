@@ -127,6 +127,22 @@ describe("held native selection", () => {
     discardSelection(held.nonce);
     expect(listeners).toHaveLength(0);
   });
+  it("matches a label written with odd spaces and marks, and names the choices when none match", () => {
+    const make = (label: string, selected = false): any => ({ label, hidden: false, selected, isConnected: true, matches: () => false });
+    const options = [make("United States (+1)", true), make("Singapore\u00a0(\u200e+65)"), make("Saint Kitts & Nevis (+1)")];
+    const select: any = { tagName: "SELECT", isConnected: true, multiple: false, options, matches: () => false, closest: () => select };
+    for (const option of options) option.closest = () => select;
+    vi.stubGlobal("innerWidth", 100); vi.stubGlobal("innerHeight", 100);
+    vi.stubGlobal("getComputedStyle", () => ({ display: "block", visibility: "visible" }));
+    const doc = { elementFromPoint: () => select, activeElement: select };
+    select.getRootNode = () => doc;
+    vi.stubGlobal("document", doc);
+    const held = prepareSelection(10, 10, "singapore (+65)");
+    expect(held).toMatchObject({ ready: true });
+    discardSelection(held.nonce);
+    expect(prepareSelection(10, 10, "Singapore")).toEqual({ reason: "option_not_found", detail: 'choices: "Singapore\u00a0(\u200e+65)"' });
+    expect(prepareSelection(10, 10, "Zzz").detail).toBe('choices: "United States (+1)", "Singapore\u00a0(\u200e+65)", "Saint Kitts & Nevis (+1)"');
+  });
   it("checks target identity, focus and selected option without exposing values", () => {
     const one: any = { label: "First", hidden: false, selected: true, isConnected: true, matches: () => false };
     const two: any = { label: "Second", hidden: false, selected: false, isConnected: true, matches: () => false };
@@ -158,7 +174,7 @@ describe("trusted mouse input", () => {
     vi.stubGlobal("document", {elementFromPoint});
     vi.stubGlobal("innerWidth", 1200);
     vi.stubGlobal("innerHeight", 841);
-    const result=clickAt(160, 556, "left", false, [], true, false, false, false, {width:1200,height:897});
+    const result=clickAt(160, 556, "left", [], true, false, false, false, {width:1200,height:897});
     expect(result).toMatchObject({clicked:false,reason:"viewport_changed"});
     expect(result.detail).toContain('screenshot=1200x897 viewport=1200x841 prepare=');
     expect(elementFromPoint).not.toHaveBeenCalled();
@@ -167,8 +183,8 @@ describe("trusted mouse input", () => {
     const elementFromPoint=vi.fn(()=>null);
     vi.stubGlobal("document",{elementFromPoint});
     vi.stubGlobal("innerWidth",1200);vi.stubGlobal("innerHeight",841);
-    expect(clickAt(10,10,"left",false,[],true,false,false,false,null).reason).toBe("nothing_at_point");
-    expect(clickAt(10,10,"left",false,[],true,true,false,false,{width:1200,height:897}).reason).toBe("nothing_at_point");
+    expect(clickAt(10,10,"left", [],true,false,false,false,null).reason).toBe("nothing_at_point");
+    expect(clickAt(10,10,"left", [],true,true,false,false,{width:1200,height:897}).reason).toBe("nothing_at_point");
     expect(elementFromPoint).toHaveBeenCalledTimes(2);
   });
   it("attaches to one tab, dispatches only mouse events, and detaches", async () => {
@@ -444,7 +460,7 @@ describe("keyboard activation", () => {
     vi.stubGlobal("HTMLTextAreaElement", class {});
     vi.stubGlobal("crypto", { randomUUID: () => "key-nonce" });
     vi.stubGlobal("document", { activeElement: button, body: button });
-    expect(pressKey("Enter", false, true)).toEqual({ ready: true, nonce: "key-nonce", submitted: false });
+    expect(pressKey("Enter",false)).toEqual({ ready: true, nonce: "key-nonce", submitted: false });
     expect(checkKeyTarget("key-nonce")).toEqual({ ready: true });
     expect(button.dispatchEvent).not.toHaveBeenCalled();
   });
@@ -456,7 +472,7 @@ describe("keyboard activation", () => {
     vi.stubGlobal("HTMLTextAreaElement", class {});
     vi.stubGlobal("crypto", {randomUUID:()=>"key-form-race"});
     vi.stubGlobal("document", {activeElement:field,body:field});
-    expect(pressKey("Enter",false,true)).toMatchObject({ready:true,submitted:false});
+    expect(pressKey("Enter",false)).toMatchObject({ready:true,submitted:false});
     field.form={};
     expect(checkKeyTarget("key-form-race")).toEqual({reason:"key_target_changed"});
   });
@@ -466,18 +482,17 @@ describe("keyboard activation", () => {
     vi.stubGlobal("HTMLInputElement", Input); vi.stubGlobal("HTMLButtonElement", class {}); vi.stubGlobal("HTMLTextAreaElement", class {});
     vi.stubGlobal("crypto", {randomUUID:()=>"private-key"}); vi.stubGlobal("document", {activeElement:field,body:field});
     for (const key of ["Enter", "Tab", "Escape"]) {
-      expect(pressKey(key,false,true)).toMatchObject({ready:true,submitted:key === "Enter"});
+      expect(pressKey(key,false)).toMatchObject({ready:true,submitted:key === "Enter"});
       expect(checkKeyTarget("private-key")).toEqual({ready:true});
     }
-    for (const key of ["Backspace", "Delete", " ", "ArrowLeft", "Home"]) expect(pressKey(key,false,true)).toEqual({reason:"key_blocked_password_field"});
+    for (const key of ["Backspace", "Delete", " ", "ArrowLeft", "Home"]) expect(pressKey(key,false)).toEqual({reason:"key_blocked_password_field"});
   });
   it("treats Space on submit controls as a submission and detects a type change", () => {
     class Button { isConnected = true; type = "submit"; form: object | null = {}; closest() { return this.form; } }
     const button = new Button();
     vi.stubGlobal("HTMLButtonElement", Button); vi.stubGlobal("HTMLInputElement", class {}); vi.stubGlobal("HTMLTextAreaElement", class {});
     vi.stubGlobal("crypto", {randomUUID:()=>"space-submit"}); vi.stubGlobal("document", {activeElement:button,body:button});
-    expect(pressKey(" ",false,false)).toEqual({reason:"submit_pending"});
-    expect(pressKey(" ",false,true)).toMatchObject({ready:true,submitted:true});
+    expect(pressKey(" ",false)).toMatchObject({ready:true,submitted:true});
     button.type = "button";
     expect(checkKeyTarget("space-submit")).toEqual({reason:"key_target_changed"});
   });
@@ -525,50 +540,50 @@ describe("prepared target identity", () => {
     const focus = vi.fn(() => { focused = true; });
     const input = {tagName: "INPUT", type: kind, disabled: false, readOnly: false, focus, getRootNode: () => ({activeElement: focused ? input : null}), closest: () => input};
     vi.stubGlobal("document", {elementFromPoint: () => input});
-    expect(clickAt(5, 5, "left", true, [], true)).toEqual({clicked: false, reason: "picker_field_focused", focused: "input"});
+    expect(clickAt(5, 5, "left", [], true)).toEqual({clicked: false, reason: "picker_field_focused", focused: "input"});
     expect(focus).toHaveBeenCalledWith({preventScroll: true});
     const label = {tagName: "LABEL", control: {...input, readOnly: true}, closest: () => label};
     vi.stubGlobal("document", {elementFromPoint: () => label});
-    expect(clickAt(5, 5, "left", true, [], true)).toEqual({clicked: false, reason: "field_read_only"});
+    expect(clickAt(5, 5, "left", [], true)).toEqual({clicked: false, reason: "field_read_only"});
   });
   it("focuses a native dropdown, or the one a label points to, without opening it (#39)", () => {
     let focused = false;
     const focus = vi.fn(() => { focused = true; });
     const select = {tagName: "SELECT", disabled: false, focus, getRootNode: () => ({activeElement: focused ? select : null}), closest: () => select};
     vi.stubGlobal("document", {elementFromPoint: () => select});
-    expect(clickAt(5, 5, "left", true, [], true)).toEqual({clicked: false, reason: "picker_field_focused", focused: "select"});
+    expect(clickAt(5, 5, "left", [], true)).toEqual({clicked: false, reason: "picker_field_focused", focused: "select"});
     expect(focus).toHaveBeenCalledWith({preventScroll: true});
     focused = false;
     const label = {tagName: "LABEL", control: select, closest: () => label};
     vi.stubGlobal("document", {elementFromPoint: () => label});
-    expect(clickAt(5, 5, "left", true, [], true)).toEqual({clicked: false, reason: "picker_field_focused", focused: "select"});
+    expect(clickAt(5, 5, "left", [], true)).toEqual({clicked: false, reason: "picker_field_focused", focused: "select"});
     const disabled = {...select, disabled: true, closest: () => disabled};
     vi.stubGlobal("document", {elementFromPoint: () => disabled});
-    expect(clickAt(5, 5, "left", true, [], true)).toEqual({clicked: false, reason: "field_read_only"});
+    expect(clickAt(5, 5, "left", [], true)).toEqual({clicked: false, reason: "field_read_only"});
   });
   it("refuses a native dropdown when focus did not reach it", () => {
     const select = {tagName: "SELECT", disabled: false, focus: vi.fn(), getRootNode: () => ({activeElement: null}), closest: () => select};
     vi.stubGlobal("document", {elementFromPoint: () => select});
-    expect(clickAt(5, 5, "left", true, [], true)).toEqual({clicked: false, reason: "native_picker_refused"});
+    expect(clickAt(5, 5, "left", [], true)).toEqual({clicked: false, reason: "native_picker_refused"});
   });
   it.each(["file", "color", "label"]) ("refuses native picker control %s", (kind) => {
     const input = {tagName: kind === "select" ? "SELECT" : "INPUT", type: kind === "label" ? "file" : kind};
     const target = kind === "label" ? {tagName:"LABEL", control:input} : input;
     Object.assign(target, {closest: () => target});
     vi.stubGlobal("document", {elementFromPoint: () => target});
-    expect(clickAt(5, 5, "left", true, [], true)).toMatchObject({reason:"native_picker_refused"});
+    expect(clickAt(5, 5, "left", [], true)).toMatchObject({reason:"native_picker_refused"});
   });
   it("keeps the original target and refuses a changed keyboard target", () => {
     const target = { tagName: "BUTTON", isConnected: true, closest: () => null, getBoundingClientRect: () => ({left: 0, top: 0, width: 20, height: 20}), contains: () => false };
     const replacement = { ...target };
     let hit = target;
     vi.stubGlobal("document", { elementFromPoint: () => hit });
-    expect(clickAt(5, 5, "left", true, [], true).clicked).toBe(true);
-    expect(clickAt(5, 5, "left", true, [], true, false, true).clicked).toBe(true);
+    expect(clickAt(5, 5, "left", [], true).clicked).toBe(true);
+    expect(clickAt(5, 5, "left", [], true, false, true).clicked).toBe(true);
     hit = replacement;
-    expect(clickAt(5, 5, "left", true, [], true, false, true)).toMatchObject({reason: "target_replaced"});
+    expect(clickAt(5, 5, "left", [], true, false, true)).toMatchObject({reason: "target_replaced"});
     vi.stubGlobal("__turnlessKeyTarget", { ...target, isConnected: true });
-    expect(clickAt(5, 5, "left", true, [], true, true)).toMatchObject({reason: "key_target_changed"});
+    expect(clickAt(5, 5, "left", [], true, true)).toMatchObject({reason: "key_target_changed"});
   });
 });
 
@@ -767,7 +782,7 @@ describe("Stripe passive target geometry", () => {
     const radio = {tagName:"INPUT",type:"radio",isConnected:true,labels:[label],getBoundingClientRect:()=>({left:372,top:47,width:0,height:0}),closest:()=>null};
     label.control=radio;
     vi.stubGlobal("document",{elementFromPoint:()=>radio});
-    expect(clickAt(100,40,"left",false,[],true)).toMatchObject({clicked:true,target:"label"});
+    expect(clickAt(100,40,"left", [],true)).toMatchObject({clicked:true,target:"label"});
     expect((globalThis as any).__turnlessPreparedClick.target).toBe(label);
   });
   it("resolves a collapsed radio inside its wrapping label", () => {
@@ -809,7 +824,7 @@ describe("Stripe passive target geometry", () => {
   it("keeps refusing a zero-sized radio without a visible owner at the point", () => {
     const radio = {tagName:"INPUT",type:"radio",isConnected:true,labels:[],getBoundingClientRect:()=>({left:372,top:47,width:0,height:0}),closest:()=>null};
     vi.stubGlobal("document",{elementFromPoint:()=>radio});
-    expect(clickAt(100,40,"left",false,[],true)).toMatchObject({clicked:true,target:"input"});
+    expect(clickAt(100,40,"left", [],true)).toMatchObject({clicked:true,target:"input"});
     expect(resolvePreparedClick().reason).toBe("target_geometry_invalid");
     expect(resolvePreparedClick().detail).toContain("offset_negative dx=-272 dy=-7 width=0 height=0");
   });
@@ -834,7 +849,7 @@ describe("Stripe passive target geometry", () => {
     label.control=radio;
     vi.stubGlobal("__turnlessPreparedClick",{target:radio,buttonOwner:null,submits:false});
     vi.stubGlobal("document",{elementFromPoint:()=>link});
-    expect(clickAt(100,20,"left",false,[],true,false,true)).toEqual({clicked:false,reason:"target_replaced"});
+    expect(clickAt(100,20,"left", [],true,false,true)).toEqual({clicked:false,reason:"target_replaced"});
   });
   it("keeps a nested link from retargeting a collapsed radio", () => {
     const link={tagName:"A",closest:()=>link};
@@ -868,7 +883,7 @@ describe("Stripe passive target geometry", () => {
     if(change==='type') radio.type='submit';
     if(change==='form') radio.form={};
     if(change==='detach') radio.isConnected=false;
-    expect(clickAt(15,15,"left",true,[],true,false,true)).toEqual({clicked:false,reason:change==='detach' ? 'target_detached' : 'target_replaced'});
+    expect(clickAt(15,15,"left", [],true,false,true)).toEqual({clicked:false,reason:change==='detach' ? 'target_detached' : 'target_replaced'});
   });
   it("keeps the screenshot point on a shrinking moving target when it is still inside", () => {
     const target={tagName:"DIV",isConnected:true,getBoundingClientRect:()=>({left:60,top:20,width:40,height:40}),getAttribute:()=>null,closest:(selector:string)=>selector === "button" ? {} : null};
@@ -895,7 +910,7 @@ describe("Stripe passive target geometry", () => {
     const target = {tagName:"B",isConnected:true,getBoundingClientRect:box,closest:(selector:string)=>selector.startsWith("button") ? current : null};
     vi.stubGlobal("__turnlessPreparedClick",{target,dx:2,dy:5,buttonOwner:old,submits:false});
     vi.stubGlobal("document",{elementFromPoint:()=>target});
-    expect(clickAt(12,15,"left",true,[],true,false,true)).toEqual({clicked:false,reason:"target_replaced"});
+    expect(clickAt(12,15,"left", [],true,false,true)).toEqual({clicked:false,reason:"target_replaced"});
   });
   it.each([
     {dx:-2.4,dy:5,rect:box(), detail:"offset_negative dx=-2 dy=5 width=20 height=20"},
@@ -932,7 +947,7 @@ describe("Stripe passive target geometry", () => {
     const target = {tagName:"SPAN",isConnected:true,closest:(selector:string)=>selector === "button" ? other : null};
     vi.stubGlobal("__turnlessPreparedClick",{target,dx:40,dy:40,semanticOwner:button});
     vi.stubGlobal("document",{elementFromPoint:()=>target});
-    expect(clickAt(20,20,"left",false,[],true,false,true)).toEqual({clicked:false,reason:"target_replaced"});
+    expect(clickAt(20,20,"left", [],true,false,true)).toEqual({clicked:false,reason:"target_replaced"});
   });
   it("refuses invalid boxes and negative offsets on position-sensitive controls", () => {
     const target = {tagName:"CANVAS",isConnected:true,getBoundingClientRect:box,getAttribute:()=>null};
@@ -1570,7 +1585,7 @@ describe("inputs inside shadow DOM", () => {
 
   it("refuses a direct synthetic click", () => {
     shadowPage("open");
-    expect(clickAt(10, 10, "right", false, [], false, false, false, true)).toEqual({clicked:false,reason:"trusted_input_required"});
+    expect(clickAt(10, 10, "right", [], false, false, false, true)).toEqual({clicked:false,reason:"trusted_input_required"});
   });
 
   it("hands a click on an allowed challenge frame to that frame, at its own coordinates", () => {
@@ -1596,25 +1611,25 @@ describe("inputs inside shadow DOM", () => {
       "^https://newassets\\.hcaptcha\\.com([/?#]|$)",
     ];
     at(frame(checkbox));
-    expect(clickAt(464, 713, "left", false, allow)).toEqual({
+    expect(clickAt(464, 713, "left", allow)).toEqual({
       clicked: false,
       reason: "challenge_frame",
       // No window behind the stub iframe, so no index in window.frames (#31).
       frame: { src: checkbox, frameIndex: -1, x: 63, y: 22 },
     });
-    expect(clickAt(464, 713, "left", false, allow, true).reason).toBe("challenge_frame");
+    expect(clickAt(464, 713, "left", allow, true).reason).toBe("challenge_frame");
     expect((globalThis as any).__turnlessPreparedClick).toMatchObject({beforeWidth:300,beforeHeight:76,targetTag:"iframe",targetRole:"other"});
     // Not listed by the site: still refused.
-    expect(clickAt(464, 713, "left", false, allow.slice(0, 1))).toEqual({
+    expect(clickAt(464, 713, "left", allow.slice(0, 1))).toEqual({
       clicked: false,
       reason: "inside_frame",
     });
-    expect(clickAt(464, 713, "left", false)).toEqual({ clicked: false, reason: "inside_frame" });
+    expect(clickAt(464, 713, "left")).toEqual({ clicked: false, reason: "inside_frame" });
     // Any frame on an origin the site allows is routed too (#31); others are refused.
     at(frame("https://ads.example.test/slot"));
-    expect(clickAt(464, 713, "left", false, allow)).toEqual({ clicked: false, reason: "inside_frame" });
+    expect(clickAt(464, 713, "left", allow)).toEqual({ clicked: false, reason: "inside_frame" });
     expect(
-      clickAt(464, 713, "left", false, [...allow, "^https://ads\\.example\\.test([/?#]|$)"]),
+      clickAt(464, 713, "left", [...allow, "^https://ads\\.example\\.test([/?#]|$)"]),
     ).toMatchObject({ reason: "challenge_frame", frame: { src: "https://ads.example.test/slot" } });
   });
 

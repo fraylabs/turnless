@@ -1,5 +1,6 @@
 // Copyright (c) 2026 BRAIN TRUST PRIVATE LIMITED (Fray)
 import type {
+  TurnlessAccountSignInInput,
   TurnlessAccountSignInResult,
   TurnlessAccountState,
   TurnlessMobileRegisterDeviceInput,
@@ -19,8 +20,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import * as HttpServer from "effect/unstable/http/HttpServer";
 
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { getOrCreateEnvironmentKeyPairFromSecretStore } from "../cloud/environmentKeys.ts";
 import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
@@ -36,10 +39,13 @@ import {
   readAccountsOrigin,
   readGoogleDesktopClient,
   signInFailureReason,
+  signInWithAppleInBrowser,
   signInWithGoogleInBrowser,
+  startEmailSignIn,
+  verifyEmailSignIn,
   type StoredAccount,
 } from "./accountSignIn.ts";
-import { diffNotifications, diffMeetingNotifications, meetingNotificationCheckpoint, meetingPushAttempt, sameNotifierState, needsYouCount, type NotifierState } from "./pushNotifications.ts";
+import { diffNotifications, sameNotifierState, needsYouCount, type NotifierState } from "./pushNotifications.ts";
 import {
   DEFAULT_RELAY_ORIGIN,
   RelayRequestError,
@@ -50,7 +56,13 @@ import {
   sendPush,
   type RelayIdentity,
 } from "./relayClient.ts";
-import { startRelayConnector, type ConnectorState, type RelayConnector } from "./relayConnector.ts";
+import {
+  startRelayConnector,
+  type ConnectorState,
+  type PairingPass,
+  type RelayConnector,
+} from "./relayConnector.ts";
+import { liveRemoteState, planNeededReason } from "./relayPlan.ts";
 
 /**
  * Turnless Mobile on the Mac: phones register for push (no account), a notifier sends
@@ -80,10 +92,12 @@ export class TurnlessMobile extends Context.Service<
     /** Stores the account this Mac signed in to, then links the phones on it. */
     readonly setAccountSession: (input: StoredAccount) => Effect.Effect<void>;
     /**
-     * Google sign-in in the Mac's browser. The session is kept as soon as accounts gives it; Reach is
+     * Sign-in with Google or Apple in the Mac's browser, or with an emailed code. The session is kept as soon as accounts gives it; Reach is
      * turned on and this Mac's relay key published after, so a fault there never undoes the sign-in.
      */
-    readonly signInToAccount: Effect.Effect<TurnlessAccountSignInResult>;
+    readonly signInToAccount: (
+      input?: TurnlessAccountSignInInput,
+    ) => Effect.Effect<TurnlessAccountSignInResult>;
     /** Whether this Mac is signed in, and as whom. */
     readonly account: Effect.Effect<TurnlessAccountState>;
     /** Forgets the account on this Mac. Phones already linked stay until they are removed. */
@@ -109,7 +123,12 @@ const openInBrowser = (url: string) =>
   });
 
 interface StoredLinkedPhones {
-  readonly phones: ReadonlyArray<{ readonly phoneId: string; readonly publicKey: string }>;
+  readonly phones: ReadonlyArray<{
+    readonly phoneId: string;
+    readonly publicKey: string;
+    /** The phone has started a relay session, so its pairing key alone no longer opens anything. */
+    readonly sessions?: boolean;
+  }>;
   readonly removed: ReadonlyArray<string>;
 }
 
@@ -144,18 +163,17 @@ const LINKED = "turnless-linked-phones";
 const ACCOUNT = "turnless-account-session";
 /** Phones on the account are checked this often; a new phone links within this window. */
 const ACCOUNT_LINK_INTERVAL = "30 seconds";
+/** How a pass given to a phone on the account shows in the Mac's list of pairing links. */
+const ACCOUNT_PHONE_LABEL = "Phone on your account";
+const NOT_ON_ACCOUNT: PairingPass = { refused: "not-on-account" };
 /** A household's phones and iPads, not a fleet. */
 const MAX_DEVICES = 10;
 /** Same cadence as the human events stream; reads only while a phone is registered. */
 const NOTIFY_INTERVAL = "4 seconds";
 
-const failureReason = (error: unknown, macId: string | null): string => {
+const failureReason = (error: unknown, signedIn: boolean): string => {
   if (error instanceof RelayRequestError) {
-    // During the beta the relay admits listed Macs only; its Mac ID is what gets listed.
-    if (error.status === 402)
-      return macId
-        ? `This Mac isn't on the Turnless Mobile list yet. Its Mac ID is ${macId}.`
-        : "Reaching your Mac from anywhere is part of Turnless Mobile.";
+    if (error.status === 402) return planNeededReason(signedIn);
     if (error.code === "tunnels-full")
       return "Reach from anywhere is full for the beta right now. Try again later.";
     if (error.status === 503) return "Reaching your Mac from anywhere isn't available yet.";
@@ -166,6 +184,7 @@ const failureReason = (error: unknown, macId: string | null): string => {
 
 export const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const environment = yield* ServerEnvironment;
   const human = yield* TurnlessHumanService;
   const endpoint = yield* CloudManagedEndpointRuntime;
@@ -280,8 +299,6 @@ export const make = Effect.gen(function* () {
   // Notifier -------------------------------------------------------------------------
 
   let notifierMemory: NotifierState | null | undefined;
-  const meetingAttempts = new Map<string, number>();
-  const meetingCompleted = new Set<string>();
   const persistNotifier = (state: NotifierState) => Effect.gen(function* () {
     if (sameNotifierState(notifierMemory, state)) return;
     notifierMemory = state;
@@ -304,19 +321,11 @@ export const make = Effect.gen(function* () {
     const environmentId = yield* environment.getEnvironmentId;
     const result = diffNotifications(previous, snapshot, environmentId);
     if (result === null) return;
-    const mentions = yield* human.meetingMentions;
-    const meeting = mentions === null ? null : diffMeetingNotifications(previous,mentions,environmentId);
-    const pendingMeeting = Boolean(meeting?.notifications.length);
-    yield* persistNotifier(meetingNotificationCheckpoint(result.state,meeting,false));
-    const notifications = [...result.notifications,...(meeting?.notifications ?? [])];
+    yield* persistNotifier(result.state);
+    const notifications = result.notifications;
     if (notifications.length === 0) return;
     yield* ensureRegistered(id);
-    let meetingSent = true;
     for (const notification of notifications) {
-      const key = notification.trackingKey ?? notification.collapseId;
-      if (notification.kind === "meeting-mention" && meetingCompleted.has(key)) continue;
-      let accepted = false;
-      let allUnregistered = true;
       for (const device of devices) {
         const sent = yield* Effect.tryPromise(() =>
           sendPush(id, {
@@ -329,24 +338,7 @@ export const make = Effect.gen(function* () {
           }),
         ).pipe(Effect.orElseSucceed(() => ({ ok: false, unregistered: false })));
         if (sent.unregistered) yield* forget((known) => known.pushToken === device.pushToken);
-        if (sent.ok) accepted = true;
-        if (!sent.unregistered) allUnregistered = false;
       }
-      if (notification.kind === "meeting-mention") {
-        const attempt = meetingPushAttempt(meetingAttempts.get(key) ?? 0, accepted, allUnregistered);
-        if (attempt.complete) {
-          meetingCompleted.add(key);
-          meetingAttempts.delete(key);
-        } else {
-          meetingAttempts.set(key, attempt.attempts);
-          meetingSent = false;
-        }
-      }
-    }
-    if (meeting && pendingMeeting && meetingSent) {
-      yield* persistNotifier(meetingNotificationCheckpoint(result.state,meeting,true));
-      meetingCompleted.clear();
-      meetingAttempts.clear();
     }
   }).pipe(
     Effect.catchCause((cause) => Effect.logWarning("turnless.mobile.notify-failed", { cause })),
@@ -367,6 +359,8 @@ export const make = Effect.gen(function* () {
   // The relay connector runs outside Effect; its live state colours the reported status.
   let connector: RelayConnector | null = null;
   let connectorState: ConnectorState | null = null;
+  // The relay's last word on whether this Mac's account lacks the plan that lets it connect.
+  let planNeeded = false;
   const stopConnector = Effect.sync(() => {
     connector?.stop();
     connector = null;
@@ -383,13 +377,12 @@ export const make = Effect.gen(function* () {
     return keys;
   });
   const liveStatus = Effect.gen(function* () {
-    const current = yield* Ref.get(status);
-    const next: RemoteState =
-      !current.enabled || current.state !== "running" || connectorState === null
-        ? current
-        : connectorState.state === "connected"
-          ? current
-          : { ...current, state: "starting", reason: "Reconnecting to the configured relay…" };
+    const next = liveRemoteState({
+      current: yield* Ref.get(status),
+      connector: connectorState,
+      planNeeded,
+      signedIn: (yield* readAccount) !== null,
+    });
     return {
       ...next,
       linkedPhoneIds: yield* linkedPhones,
@@ -399,46 +392,124 @@ export const make = Effect.gen(function* () {
   // The shared key with each linked phone, by phone ID. The connector seals each phone's traffic
   // with that phone's key only. Rebuilt from the store at startup.
   const linkedKeys = new Map<string, Buffer>();
+  // Phones that have started a relay session (relaySession.ts). Kept in the store across restarts.
+  const sessionPhones = new Set<string>();
   const sharedWith = (publicKey: string) =>
     pairingKeys.pipe(
       Effect.flatMap((keys) => Effect.try(() => deriveSharedKey(keys.privateKey, publicKey))),
       Effect.catch(() => Effect.succeed(null)),
     );
   const readLinked = readJson<StoredLinkedPhones>(LINKED, { phones: [], removed: [] });
+  // The same, but a store that can't be read or parsed fails rather than reading as empty, so a
+  // change never writes over phones, marks or removals it could not see.
+  const readLinkedStrict = secrets.get(LINKED).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed<StoredLinkedPhones>({ phones: [], removed: [] }),
+        onSome: (bytes) =>
+          Effect.try(() => {
+            const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Partial<StoredLinkedPhones>;
+            const phones = parsed.phones ?? [];
+            const removed = parsed.removed ?? [];
+            if (!Array.isArray(phones) || !Array.isArray(removed))
+              throw new Error("The linked phones store is not in its expected shape.");
+            return { ...parsed, phones, removed } as StoredLinkedPhones;
+          }),
+      }),
+    ),
+  );
+  const writeLinked = (value: StoredLinkedPhones) =>
+    secrets.set(LINKED, new TextEncoder().encode(JSON.stringify(value)));
+  // One change to the linked phones at a time, so no change writes over another.
+  const linkedLock = yield* Semaphore.make(1);
 
   // Links a phone whose signed key the account lists. No approve step: the account session is the
   // trust anchor. A phone the user removed stays unlinked until it is removed from the store.
   const linkPhone = (input: { readonly phoneId: string; readonly publicKey: string }) =>
     Effect.gen(function* () {
-      const stored = yield* readLinked;
+      const stored = yield* readLinkedStrict;
       if (stored.removed.includes(input.phoneId))
         return { linked: false, reason: "This phone was removed from this Mac." } satisfies TurnlessLinkPhoneResult;
       const key = yield* sharedWith(input.publicKey);
       if (key === null)
         return { linked: false, reason: "That phone's key is not valid." } satisfies TurnlessLinkPhoneResult;
+      const before = stored.phones.find((phone) => phone.phoneId === input.phoneId);
       const phones = [
         ...stored.phones.filter((phone) => phone.phoneId !== input.phoneId),
-        { phoneId: input.phoneId, publicKey: input.publicKey },
+        {
+          phoneId: input.phoneId,
+          publicKey: input.publicKey,
+          ...(before?.sessions ? { sessions: true } : {}),
+        },
       ];
-      yield* writeJson(LINKED, { ...stored, phones });
+      yield* writeLinked({ ...stored, phones });
       linkedKeys.set(input.phoneId, key);
+      if (before?.sessions) sessionPhones.add(input.phoneId);
       yield* Effect.logInfo("turnless.mobile.phone-linked");
       return { linked: true, reason: null } satisfies TurnlessLinkPhoneResult;
-    });
+    }).pipe(
+      linkedLock.withPermits(1),
+      // Linked only once saved: a phone held in memory alone would lose its mark on a restart.
+      Effect.catch((cause) =>
+        Effect.logWarning("turnless.mobile.persist-failed", { name: LINKED, cause }).pipe(
+          Effect.as({
+            linked: false,
+            reason: "This Mac could not save its linked phones.",
+          } satisfies TurnlessLinkPhoneResult),
+        ),
+      ),
+    );
 
   // Removes a phone from this Mac. Its ID is kept so the account's listing doesn't link it again.
   const unlinkPhone = (phoneId: string) =>
     Effect.gen(function* () {
-      const stored = yield* readLinked;
-      const removed = stored.removed.includes(phoneId) ? stored.removed : [...stored.removed, phoneId];
-      yield* writeJson(LINKED, {
-        phones: stored.phones.filter((phone) => phone.phoneId !== phoneId),
-        removed,
-      });
+      // Unlinked here at once, whatever the store says; it is saved when the store can be read.
       linkedKeys.delete(phoneId);
+      sessionPhones.delete(phoneId);
+      const stored = yield* readLinkedStrict.pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("turnless.mobile.persist-failed", { name: LINKED, cause }).pipe(
+            Effect.as(null),
+          ),
+        ),
+      );
+      if (stored !== null) {
+        const removed = stored.removed.includes(phoneId) ? stored.removed : [...stored.removed, phoneId];
+        yield* writeJson(LINKED, {
+          phones: stored.phones.filter((phone) => phone.phoneId !== phoneId),
+          removed,
+        });
+      }
       yield* Effect.logInfo("turnless.mobile.phone-unlinked");
       return { ok: true } satisfies TurnlessUnlinkPhoneResult;
-    });
+    }).pipe(linkedLock.withPermits(1));
+
+  // Remembers that a phone uses relay sessions, so its pairing key alone stays refused after a
+  // restart. True once it is saved; the connector refuses the session otherwise.
+  const rememberSessionPhone = (phoneId: string) =>
+    Effect.gen(function* () {
+      // True only when the store holds the mark: a phone missing from it (its save failed, or the
+      // store can't be read) would come back after a restart without it.
+      const stored = yield* readLinkedStrict;
+      const phone = stored.phones.find((entry) => entry.phoneId === phoneId);
+      if (phone === undefined) return false;
+      if (!phone.sessions)
+        yield* writeLinked({
+          ...stored,
+          phones: stored.phones.map((entry) =>
+            entry.phoneId === phoneId ? { ...entry, sessions: true } : entry,
+          ),
+        });
+      sessionPhones.add(phoneId);
+      return true;
+    }).pipe(
+      linkedLock.withPermits(1),
+      Effect.catch((cause) =>
+        Effect.logWarning("turnless.mobile.session-phone-store-failed", { cause }).pipe(
+          Effect.as(false),
+        ),
+      ),
+    );
 
   const linkedPhones = readLinked.pipe(Effect.map((stored) => stored.phones.map((phone) => phone.phoneId)));
 
@@ -506,19 +577,68 @@ export const make = Effect.gen(function* () {
   const setAccountSession = (input: StoredAccount) =>
     writeJson(ACCOUNT, input).pipe(Effect.andThen(linkPhonesFromAccount));
 
+  // A phone on this Mac's account gets its one-time pairing pass through the relay, so signing in on
+  // both is enough and no code on the Mac's screen is needed. The account is read again here: a pass
+  // goes only to a phone that is on the account this Mac is signed in to right now, with the key this
+  // Mac holds for it. A phone linked under an earlier account gets none.
+  const pairingPassForPhone = (phoneId: string) =>
+    Effect.gen(function* () {
+      const account = yield* readAccount;
+      const stored = yield* readLinked;
+      const linked = stored.phones.find((phone) => phone.phoneId === phoneId);
+      if (account === null || linked === undefined) return NOT_ON_ACCOUNT;
+      const records = yield* Effect.tryPromise(() =>
+        fetchLinkablePhones({
+          baseUrl: account.accountsOrigin,
+          sessionToken: account.session,
+          removedPhoneIds: stored.removed,
+        }),
+      );
+      const onAccount = records.some(
+        (record) => record.phone_id === phoneId && record.x25519_public === linked.publicKey,
+      );
+      if (!onAccount) return NOT_ON_ACCOUNT;
+      const issued = yield* auth.issuePairingCredential({ label: ACCOUNT_PHONE_LABEL });
+      return { credential: issued.credential } satisfies PairingPass;
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("turnless.mobile.pairing-pass-failed", { cause }).pipe(
+          Effect.as({ refused: "unavailable" } satisfies PairingPass as PairingPass),
+        ),
+      ),
+    );
+
   const startRelay = (localPort: number) =>
     Effect.gen(function* () {
+      const services = yield* Effect.context<never>();
+      const run = Effect.runPromiseWith(services);
       const id = yield* identity;
       yield* ensureRegistered(id);
       const endpointInfo = yield* Effect.tryPromise(() => requestEndpoint(id));
       yield* stopConnector;
+      planNeeded = endpointInfo.allowed === false;
       connector = startRelayConnector({
         identity: id,
         connectUrl: endpointInfo.connectUrl,
         localOrigin: `http://127.0.0.1:${localPort}`,
         phoneKey: (phoneId) => linkedKeys.get(phoneId) ?? null,
+        usesSessions: (phoneId) => sessionPhones.has(phoneId),
+        onSessionStarted: (phoneId) => run(rememberSessionPhone(phoneId)),
+        // A phone that signed in a moment ago is linked at once, not at the next account read.
+        refreshPhones: () => run(linkPhonesFromAccount),
+        pairingPass: (phoneId) => run(pairingPassForPhone(phoneId)),
         onState: (state) => {
           connectorState = state;
+          if (state.state === "connected") planNeeded = false;
+          // Each failed try asks the relay whether a missing plan is why, so the Mac can say so
+          // and stops saying so once the plan is there. No answer leaves the last word standing.
+          else if (state.state === "retrying")
+            void requestEndpoint(id).then(
+              (info) => {
+                planNeeded = info.allowed === false;
+              },
+              () => undefined,
+            );
         },
       });
       return endpointInfo.url;
@@ -528,15 +648,12 @@ export const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const error = cause.reasons.find((reason) => reason._tag === "Fail");
       const raw = error && "error" in error ? (error.error as { error?: unknown }) : undefined;
-      const macId = yield* identity.pipe(
-        Effect.map((id) => id.macId),
-        Effect.orElseSucceed(() => null),
-      );
+      const signedIn = (yield* readAccount) !== null;
       return yield* Ref.setAndGet(status, {
         enabled: true,
         state: "failed",
         url,
-        reason: failureReason(raw?.error ?? raw, macId),
+        reason: failureReason(raw?.error ?? raw, signedIn),
       } satisfies RemoteState);
     });
 
@@ -622,42 +739,69 @@ export const make = Effect.gen(function* () {
   // Signs this Mac in with Google and keeps the session at once. Reach and the relay key follow: a
   // fault in either is shown by Reach's own status and retried by the startup loop, and never turns a
   // finished sign-in back into "not signed in".
-  const signInToAccount = Effect.gen(function* () {
-    const signedIn = yield* Effect.tryPromise({
-      try: async () => {
-        const accountsOrigin = readAccountsOrigin();
-        const account = await signInWithGoogleInBrowser({
-          client: readGoogleDesktopClient(),
-          accountsOrigin,
-          deviceName: "Mac",
-          openUrl: openInBrowser,
+  const signInToAccount = (input: TurnlessAccountSignInInput = {}) =>
+    Effect.gen(function* () {
+      const method = input.method ?? "google";
+      if (method === "email" && !input.code) {
+        // The address alone: accounts mails a code, and the Mac waits for the person to type it.
+        const sent = yield* Effect.tryPromise({
+          try: () =>
+            startEmailSignIn({ accountsOrigin: readAccountsOrigin(), email: input.email ?? "" }),
+          catch: (cause) => new AccountSignInAttemptFailed({ cause }),
+        }).pipe(Effect.result);
+        if (sent._tag === "Failure") {
+          yield* Effect.logWarning("turnless.mobile.account-email-code-failed", {
+            cause: sent.failure,
+          });
+          return { signedIn: false, reason: signInFailureReason(sent.failure) };
+        }
+        return { signedIn: false, reason: null, codeSent: true };
+      }
+      const signedIn = yield* Effect.tryPromise({
+        try: async () => {
+          const accountsOrigin = readAccountsOrigin();
+          const account =
+            method === "apple"
+              ? await signInWithAppleInBrowser({ accountsOrigin, openUrl: openInBrowser })
+              : method === "email"
+                ? await verifyEmailSignIn({
+                    accountsOrigin,
+                    email: input.email ?? "",
+                    code: input.code ?? "",
+                    deviceName: "Mac",
+                  })
+                : await signInWithGoogleInBrowser({
+                    client: readGoogleDesktopClient(),
+                    accountsOrigin,
+                    deviceName: "Mac",
+                    openUrl: openInBrowser,
+                  });
+          return {
+            accountsOrigin,
+            session: account.session,
+            email: account.email,
+            expiresAt: account.expiresAt,
+          } satisfies StoredAccount;
+        },
+        catch: (cause) => new AccountSignInAttemptFailed({ cause }),
+      }).pipe(Effect.result);
+      if (signedIn._tag === "Failure") {
+        yield* Effect.logWarning("turnless.mobile.account-sign-in-failed", {
+          cause: signedIn.failure,
         });
-        return {
-          accountsOrigin,
-          session: account.session,
-          email: account.email,
-          expiresAt: account.expiresAt,
-        } satisfies StoredAccount;
-      },
-      catch: (cause) => new AccountSignInAttemptFailed({ cause }),
-    }).pipe(Effect.result);
-    if (signedIn._tag === "Failure") {
-      yield* Effect.logWarning("turnless.mobile.account-sign-in-failed", {
-        cause: signedIn.failure,
+        return { signedIn: false, reason: signInFailureReason(signedIn.failure) };
+      }
+      yield* writeJson(ACCOUNT, signedIn.success);
+      // Signing in is how a phone finds this Mac, so Reach comes on with it.
+      const remote = yield* readJson<{ enabled: boolean; url: string | null }>(REMOTE, {
+        enabled: false,
+        url: null,
       });
-      return { signedIn: false, reason: signInFailureReason(signedIn.failure) };
-    }
-    yield* writeJson(ACCOUNT, signedIn.success);
-    // Signing in is how a phone finds this Mac, so Reach comes on with it.
-    const remote = yield* readJson<{ enabled: boolean; url: string | null }>(REMOTE, {
-      enabled: false,
-      url: null,
+      if (!remote.enabled) yield* setRemoteAccess(true);
+      yield* republishRelayKey;
+      yield* linkPhonesFromAccount;
+      return { signedIn: true, reason: null };
     });
-    if (!remote.enabled) yield* setRemoteAccess(true);
-    yield* republishRelayKey;
-    yield* linkPhonesFromAccount;
-    return { signedIn: true, reason: null };
-  });
 
   const account = Effect.gen(function* () {
     const stored = yield* readJson<StoredAccount | null>(ACCOUNT, null);
@@ -673,12 +817,14 @@ export const make = Effect.gen(function* () {
       if (activation !== undefined) yield* activation;
       const server = yield* HttpServer.HttpServer;
       const address = server.address;
-      if (typeof address !== "string" && "port" in address) yield* Ref.set(port, address.port);
+      // The marks load before the port is set, so no connector starts before it knows them.
       const stored = yield* readLinked;
       for (const phone of stored.phones) {
         const key = yield* sharedWith(phone.publicKey);
         if (key !== null) linkedKeys.set(phone.phoneId, key);
+        if (phone.sessions) sessionPhones.add(phone.phoneId);
       }
+      if (typeof address !== "string" && "port" in address) yield* Ref.set(port, address.port);
       yield* allocateAddress;
       yield* reconcile(false);
       yield* Effect.forkScoped(

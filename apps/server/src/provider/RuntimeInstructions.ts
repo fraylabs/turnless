@@ -13,7 +13,7 @@ export function buildRuntimeInstructions(runtime: {
   const modelInfo = model && model !== "auto" && model !== "default" ? `, as ${model}` : "";
   const effortInfo = effort ? ` with ${effort} reasoning effort` : "";
   const board = runtime.boardToolsAvailable
-    ? '\n\n## Turnless Board\n\nThe `t3-code` MCP server exposes the native `turnless` tool for shared Board coordination. Call it with {"request":{"command":"help"}} to learn the workflow, then {"request":{"command":"list","limit":10}} to discover current members and work. `turnless` is an MCP tool, not a shell command; no CLI installation is needed. Use this native tool for Board assignments and replies. If it is unavailable, report that boundary instead of attempting a shell command or another sender.'
+    ? '\n\n## Turnless Board\n\nThe `t3-code` MCP server exposes the native `turnless` tool for shared Board coordination. Call it with {"request":{"command":"help"}} to learn the workflow and the commands this Board uses. `turnless` is an MCP tool, not a shell command; no CLI installation is needed. Use this native tool for Board assignments and replies. If it is unavailable, report that boundary instead of attempting a shell command or another sender.'
     : "";
   return `<runtime_info>In case you're asked: you are running in T3 Code through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images and videos in your response using Markdown with absolute file paths.</runtime_info>${board}${runtime.memoryRules ? `\n\n${runtime.memoryRules}` : ""}`;
 }

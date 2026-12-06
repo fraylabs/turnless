@@ -1,4 +1,8 @@
-import { DEV_OPEN_MCP_INCLUDED, type TurnlessServiceAvailability } from "@t3tools/contracts";
+import {
+  DEV_OPEN_MCP_INCLUDED,
+  INTERNAL_TOOLS_INCLUDED,
+  type TurnlessServiceAvailability,
+} from "@t3tools/contracts";
 import {
   cachedServiceAvailability,
   readServiceAvailability,
@@ -38,6 +42,7 @@ import {
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import { agentRunWorkflow } from "./agentRunSeats.ts";
 import * as McpOperationContext from "./McpOperationContext.ts";
 import { acknowledgeMcpToolList } from "./McpProviderSession.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
@@ -45,7 +50,6 @@ import { McpRequestAuthorization } from "./McpRequestAuthorization.ts";
 import { CHAT_CAN_START_AGENT, isNewChat } from "../board/ConversationKind.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as ProjectBoardService from "./ProjectBoardService.ts";
-import { HistoryTreeCompactorLive } from "../turnless/historyTree.ts";
 import { ProjectBoardToolkitHandlersLive } from "./toolkits/board/handlers.ts";
 import { ProjectBoardToolkit } from "./toolkits/board/tools.ts";
 import { ComputerUseToolkitHandlersLive } from "./toolkits/board/computerUseHandlers.ts";
@@ -127,7 +131,7 @@ export const toolsForMcpScope = <T extends { readonly name: string }>(
   tools: ReadonlyArray<T>,
   scope: McpInvocationContext.McpInvocationScope,
 ): ReadonlyArray<T> =>
-  scope.capabilities.has("preview")
+  scope.capabilities.has("preview") && agentRunWorkflow(scope.agentRunThreadId) === undefined
     ? tools
     : tools.filter((tool) => !tool.name.startsWith("preview_"));
 
@@ -598,6 +602,8 @@ const PreviewSnapshotRegistrationLive = Layer.effectDiscard(registerPreviewSnaps
 
 const ComputerUseRegistrationLive = Layer.effectDiscard(
   Effect.gen(function* () {
+    // The remote desktop and Chrome profile tools are the company's own machinery.
+    if (!INTERNAL_TOOLS_INCLUDED) return;
     const server = strictMcpRegistry(yield* McpServer.McpServer);
     const built = yield* ComputerUseToolkit;
     const projectionSnapshotQuery = yield* ProjectionSnapshotQuery;
@@ -829,7 +835,8 @@ const AgentDesktopRegistration = Layer.effectDiscard(
     const config = yield* Effect.serviceOption(ServerConfig);
     // Only a Mac build that bundles agent-desktop and knows its own app advertises the desktop_* tools.
     const platform = yield* HostProcessPlatform;
-    if (Option.isNone(config) || !agentDesktopSetup(config.value, platform)) return;
+    if (!INTERNAL_TOOLS_INCLUDED || Option.isNone(config) || !agentDesktopSetup(config.value, platform))
+      return;
     // No command host outlives the server: one this install left under its private
     // TMPDIRs (after a crash) stops at start, and ours stop when the server does.
     // stopDesktopHosts never rejects.
@@ -1026,7 +1033,6 @@ export const layer = ToolListRefreshLive.pipe(
   Layer.provideMerge(ToolkitRegistrationLive),
   Layer.provide(ProjectBoardService.layer),
   Layer.provideMerge(McpTransportLive),
-  Layer.merge(HistoryTreeCompactorLive),
 );
 
 /** Transport seams for integration tests with a small toolkit. */

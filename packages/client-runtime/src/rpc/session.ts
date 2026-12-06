@@ -214,7 +214,14 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       (connection.target._tag === "RelayConnectionTarget" ? options.relayFrameCodec : undefined);
     const webSocketLayer = Socket.layerWebSocket(connection.socketUrl, {
       openTimeout: SOCKET_OPEN_TIMEOUT,
-    }).pipe(Layer.provide(Layer.succeed(Socket.WebSocketConstructor, webSocketConstructor)));
+    }).pipe(
+      Layer.provide(
+        Layer.succeed(
+          Socket.WebSocketConstructor,
+          relayCodec?.webSocketConstructor ?? webSocketConstructor,
+        ),
+      ),
+    );
     const socketLayer = relayCodec
       ? Layer.effect(
           Socket.Socket,

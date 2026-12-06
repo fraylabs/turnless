@@ -2,12 +2,23 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildBranchNamePrompt,
+  buildCameraAnswerPrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
   buildThreadTitlePrompt,
 } from "./TextGenerationPrompts.ts";
 import { normalizeCliError, sanitizeThreadTitle } from "./TextGenerationUtils.ts";
 import { TextGenerationError } from "@t3tools/contracts";
+
+describe("buildCameraAnswerPrompt", () => {
+  it("says these are practice papers, so a page headed as an exam is answered", () => {
+    const { prompt } = buildCameraAnswerPrompt();
+
+    expect(prompt).toContain("practice papers and mock tests set by the student's own teacher");
+    expect(prompt).toContain("also when the page is headed as an exam, a test or an assessment");
+    expect(prompt).toContain("Reply with the answer only");
+  });
+});
 
 describe("buildCommitMessagePrompt", () => {
   it("includes staged patch and summary in the prompt", () => {

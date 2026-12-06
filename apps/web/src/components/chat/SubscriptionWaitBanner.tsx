@@ -1,3 +1,4 @@
+import { ACCOUNTS_SETTINGS_PATH } from "../settings/settingsSearch";
 import { Link } from "@tanstack/react-router";
 import { ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
 import { describeCapacityWaitPayload, type HumanProblem } from "@t3tools/shared/humanProblem";
@@ -108,7 +109,7 @@ export function SubscriptionWaitBanner({
             Sign in to {accountName}
           </Button>
         ) : wait.action === "open-accounts" ? (
-          <Link to="/settings/ai-accounts" className="ms-1.5 underline">
+          <Link to={ACCOUNTS_SETTINGS_PATH} className="ms-1.5 underline">
             Open accounts
           </Link>
         ) : null}

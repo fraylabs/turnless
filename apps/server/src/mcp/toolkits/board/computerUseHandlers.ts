@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import { chromeRunHoldRefusal, type BrowserAccessHolds } from "@t3tools/shared/browserAccessHolds";
-import { runHolds } from "../../agentRunSeats.ts";
+import { agentRunWorkflow, runHolds, workflowRunSeatToolsRefusal } from "../../agentRunSeats.ts";
+import { ProjectBoardFailure } from "../../ProjectBoardService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { computerUse } from "./computerUse.ts";
 import { ComputerUseToolkit } from "./computerUseTool.ts";
@@ -98,7 +99,7 @@ const computerUseToolHandlers = {
   computer_stop: () => Effect.gen(function* () { return yield* computerUse.stop(yield* McpInvocationContext.McpInvocationContext); }),
 } satisfies Parameters<typeof ComputerUseToolkit.toLayer>[0];
 
-export const computerUseHandlers = {
+const targetCheckedHandlers = {
   ...computerUseToolHandlers,
   computer_start: (input) =>
     checked(computerUseTarget(input), computerUseToolHandlers.computer_start(input)),
@@ -109,5 +110,26 @@ export const computerUseHandlers = {
   computer_chrome_key_capture_arm: (input) =>
     checked({ kind: "site", id: input.siteId }, computerUseToolHandlers.computer_chrome_key_capture_arm(input)),
 } satisfies Parameters<typeof ComputerUseToolkit.toLayer>[0];
+
+/** The handlers, each refused to a workflow run: they act with the seat's own sign-ins and windows. */
+export const refusingWorkflowRuns = <H extends Record<string, (input: never) => Effect.Effect<unknown, unknown, unknown>>>(
+  handlers: H,
+): H =>
+  Object.fromEntries(
+    Object.entries(handlers).map(([name, handler]) => [
+      name,
+      (input: never) =>
+        Effect.gen(function* () {
+          const { agentRunThreadId } = yield* McpInvocationContext.McpInvocationContext;
+          if (agentRunWorkflow(agentRunThreadId) !== undefined)
+            return yield* new ProjectBoardFailure({ code: "permission_denied", detail: workflowRunSeatToolsRefusal });
+          // The handler's own requirements and errors pass through unchanged (H keeps them typed).
+          // @effect-diagnostics-next-line anyUnknownInErrorContext:off
+          return yield* handler(input);
+        }),
+    ]),
+  ) as H;
+
+export const computerUseHandlers = refusingWorkflowRuns(targetCheckedHandlers);
 
 export const ComputerUseToolkitHandlersLive = ComputerUseToolkit.toLayer(computerUseHandlers);

@@ -1,3 +1,4 @@
+import { ACCOUNTS_SETTINGS_PATH } from "../../components/settings/settingsSearch";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -31,7 +32,7 @@ function PendingTeamNudgeFor({ environmentId }: { readonly environmentId: Enviro
           the sidebar.
         </p>
       </div>
-      <Button size="sm" render={<Link to="/settings/ai-accounts" />}>
+      <Button size="sm" render={<Link to={ACCOUNTS_SETTINGS_PATH} />}>
         Connect an account
       </Button>
     </section>

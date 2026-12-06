@@ -101,28 +101,21 @@ export const PackCatalogueItem = Schema.Struct({
   free: Schema.Boolean,
   bundled: Schema.NullOr(Text),
   status: Schema.Literals(["available", "pending", "unavailable"]),
-  price: Schema.NullOr(Schema.Struct({ amount: Schema.Number, currency: Text, display: Text })),
   version: Schema.NullOr(Text),
   sha256: Schema.NullOr(Text),
   size: Schema.NullOr(Schema.Number),
   freeUrl: Schema.NullOr(Text),
 });
 export type PackCatalogueItem = typeof PackCatalogueItem.Type;
+/** Free packs only: Turnless lists, downloads and installs them; selling packs is the stores' job. */
 export const PackAccountRequest = Schema.Union([
-  Schema.Struct({ action: Schema.Literals(["state", "refresh", "signOut"]) }),
-  Schema.Struct({ action: Schema.Literal("sendCode"), email: Text }),
-  Schema.Struct({ action: Schema.Literal("verifyCode"), email: Text, code: Text }),
-  Schema.Struct({ action: Schema.Literals(["buy", "download"]), slug: Text }),
+  Schema.Struct({ action: Schema.Literals(["state", "refresh"]) }),
+  Schema.Struct({ action: Schema.Literal("download"), slug: Text }),
 ]);
 export type PackAccountRequest = typeof PackAccountRequest.Type;
 export const PackAccountResponse = Schema.Struct({
-  signedIn: Schema.Boolean,
-  email: Schema.NullOr(Text),
-  owned: Schema.Array(Text),
-  allUntil: Schema.NullOr(Text),
   packs: Schema.Array(PackCatalogueItem),
   catalogueError: Schema.NullOr(Text),
-  preview: Schema.Boolean,
   download: Schema.optionalKey(Schema.Struct({ source: Text, slug: Text, version: Text })),
 });
 export type PackAccountResponse = typeof PackAccountResponse.Type;

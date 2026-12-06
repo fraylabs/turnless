@@ -563,11 +563,6 @@ export const CodexSettings = makeProviderSettingsSchema(
 );
 export type CodexSettings = typeof CodexSettings.Type;
 
-// Empty, or an integer from 100,000 to 1,000,000. Shared by the full
-// Claude settings schema and its patch so an out-of-range value fails at
-// the update that introduced it.
-const CLAUDE_AUTO_COMPACT_WINDOW_PATTERN = /^(?:|[1-9]\d{5}|1000000)$/;
-
 export const ClaudeSettings = makeProviderSettingsSchema(
   {
     shadowHomePath: TrimmedString.pipe(
@@ -634,20 +629,6 @@ export const ClaudeSettings = makeProviderSettingsSchema(
         },
       }),
     ),
-    autoCompactWindow: TrimmedString.check(
-      Schema.isPattern(CLAUDE_AUTO_COMPACT_WINDOW_PATTERN),
-    ).pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
-      Schema.annotateKey({
-        title: "Auto-compact after",
-        description:
-          "Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default.",
-        providerSettingsForm: {
-          placeholder: "e.g. 300000",
-          clearWhenEmpty: "omit",
-        },
-      }),
-    ),
   },
   {
     order: [
@@ -658,7 +639,6 @@ export const ClaudeSettings = makeProviderSettingsSchema(
       "expectedAccountEmail",
       "priority",
       "projectPriorities",
-      "autoCompactWindow",
       "launchArgs",
     ],
   },
@@ -1333,11 +1313,6 @@ const ClaudeSettingsPatch = Schema.Struct({
   projectPriorities: Schema.optionalKey(Schema.Array(ProviderProjectPriority)),
   customModels: Schema.optionalKey(Schema.Array(CustomModelSetting)),
   launchArgs: Schema.optionalKey(TrimmedString),
-  // Validated at the patch boundary so a typo fails the one update with a
-  // schema error instead of a generic whole-settings failure.
-  autoCompactWindow: Schema.optionalKey(
-    TrimmedString.check(Schema.isPattern(CLAUDE_AUTO_COMPACT_WINDOW_PATTERN)),
-  ),
 });
 
 const CursorSettingsPatch = Schema.Struct({

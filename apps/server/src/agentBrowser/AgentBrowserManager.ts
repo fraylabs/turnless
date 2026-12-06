@@ -1124,7 +1124,7 @@ export class AgentBrowserManager {
               new AgentBrowserError(
                 message.error ?? "browser_error",
                 message.error ?? "The agent browser refused.",
-                typeof message.detail === "string" ? message.detail.slice(0, ["target_geometry_invalid", "target_shrank", "viewport_changed"].includes(message.error ?? "") ? 4096 : 300) : undefined,
+                typeof message.detail === "string" ? message.detail.slice(0, ["target_geometry_invalid", "target_shrank", "viewport_changed", "option_not_found", "option_ambiguous"].includes(message.error ?? "") ? 4096 : 300) : undefined,
                 message.mapping,
               ),
             );

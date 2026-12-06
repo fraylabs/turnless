@@ -89,7 +89,7 @@ describe("when the where-you-are view is due", () => {
       ]);
       finishDeliveryNotes(store, "failed", false);
       expect(readShown(store, "seat")).toBeUndefined();
-      const record = { conversation: "a", compacted: "t1", notes: "0123", treePending: true };
+      const record = { conversation: "a", compacted: "t1", notes: "0123" };
       stageDeliveryNotes(store, "taken", [shownNote("seat", record)]);
       finishDeliveryNotes(store, "taken", true);
       expect(readShown(store, "seat")).toEqual(record);

@@ -15,8 +15,6 @@ export const TURNLESS_TOOL_NAME = "mcp__t3-code__turnless";
 export const SUBAGENT_REFUSED_COMMANDS: ReadonlySet<string> = new Set([
   "message",
   "announce",
-  "meeting.start",
-  "meeting.say",
   "todo.create",
   "task.answer",
   "task.dispose",

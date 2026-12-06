@@ -1,5 +1,5 @@
 export const PERSON_RESULT_GUIDANCE =
-  "Results a person reads (tasks the user gave you, which show in Outcomes) and every to-do: result first, what changed and where to look, under 140 characters, no IDs or timestamps; the to-do body adds to the title, never repeats it. Results of tasks another agent assigned you go to that agent: include the IDs, commits, paths and detail it needs.";
+  "Results a person reads (tasks the user gave you) and every to-do: result first, what changed and where to look, under 140 characters, no IDs or timestamps; the to-do body adds to the title, never repeats it. Results of tasks another agent assigned you go to that agent: include the IDs, commits, paths and detail it needs.";
 
 /** How to write for a person who has not read your internal conversation. */
 export const HUMAN_WRITING_GUIDANCE =

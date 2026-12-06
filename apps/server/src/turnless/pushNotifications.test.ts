@@ -2,7 +2,7 @@
 import type { TurnlessHumanSnapshot } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
-import { diffNotifications, diffMeetingNotifications, meetingNotificationCheckpoint, meetingPushAttempt, sameNotifierState, MAX_AWAITING, needsYouCount, type NotifierState } from "./pushNotifications.ts";
+import { diffNotifications, sameNotifierState, MAX_AWAITING, needsYouCount, type NotifierState } from "./pushNotifications.ts";
 
 const ENV = "env-1";
 
@@ -54,40 +54,10 @@ const run = (previous: NotifierState | null, next: TurnlessHumanSnapshot) =>
   diffNotifications(previous, next, ENV)!;
 
 describe("diffNotifications", () => {
-  it("baselines old meeting mentions and announces each new mention once", () => {
-    const old = {id:"old",meetingId:"room",projectId:"p",title:"Planning",author:"Operator"};
-    const next = {...old,id:"new"};
-    const baseline = diffMeetingNotifications(null,[old],ENV);
-    expect(baseline.notifications).toEqual([]);
-    const state = {...run(null,snapshot([])).state,meetingMentions:baseline.meetingMentions};
-    const result = diffMeetingNotifications(state,[next,old],ENV);
-    expect(result.notifications).toEqual([{kind:"meeting-mention",trackingKey:"p\u0000new",title:"Operator mentioned you in Planning",collapseId:"meeting:new",data:{turnlessTodoEnvironmentId:ENV,turnlessMeetingId:"room",turnlessMeetingProjectId:"p"}}]);
-    const failed = meetingNotificationCheckpoint(state,result,false);
-    expect(diffMeetingNotifications(failed,[next,old],ENV).notifications).toEqual(result.notifications);
-    const accepted = meetingNotificationCheckpoint(state,result,true);
-    expect(diffMeetingNotifications(accepted,[next,old],ENV).notifications).toEqual([]);
-    expect(diffMeetingNotifications({...state,meetingMentions:result.meetingMentions},[next,old],ENV).notifications).toEqual([]);
-    expect(run({...state,meetingMentions:result.meetingMentions},snapshot([])).state.meetingMentions).toEqual(result.meetingMentions);
-  });
   it("writes a notifier checkpoint only when its contents change", () => {
     const state = run(null,snapshot([])).state;
     expect(sameNotifierState(state, {...state})).toBe(true);
-    expect(sameNotifierState(state, {...state, meetingMentions:[]})).toBe(false);
     expect(sameNotifierState(state, {...state, inbox:["new"]})).toBe(false);
-  });
-  it("does not retry successful phones and bounds failures", () => {
-    expect(meetingPushAttempt(0, true, false).complete).toBe(true);
-    expect(meetingPushAttempt(0, false, true).complete).toBe(true);
-    expect(meetingPushAttempt(0, false, false)).toEqual({attempts: 1, complete: false});
-    expect(meetingPushAttempt(2, false, false)).toEqual({attempts: 3, complete: true});
-  });
-  it("retains seen mentions when another project is temporarily unavailable", () => {
-    const old = {id:"old",meetingId:"room",projectId:"p",title:"Planning",author:"Operator"};
-    const other = {...old,id:"other",projectId:"q"};
-    const previous = {...run(null,snapshot([])).state, meetingMentions:diffMeetingNotifications(null,[old,other],ENV).meetingMentions};
-    const partial = diffMeetingNotifications(previous,[old],ENV);
-    const recovered = diffMeetingNotifications({...previous,meetingMentions:partial.meetingMentions},[old,other],ENV);
-    expect(recovered.notifications).toEqual([]);
   });
   it("treats the first read as a baseline", () => {
     expect(run(null, snapshot([question("a")])).notifications).toEqual([]);

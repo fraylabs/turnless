@@ -51,6 +51,7 @@ import {
 import { workspaceDirName } from "../coordination/workspaceDir.ts";
 import { MESSAGE_LINK_FILE } from "./MessageLink.ts";
 import { bindTaskMembers } from "../../../../turnless/modules/coordination/tasks.mjs";
+import { ISSUES_ONLY_POINTER } from "./issuesOnly.ts";
 
 const now = "2099-09-16T00:00:00.000Z";
 const projectA = ProjectId.make("project-a");
@@ -687,6 +688,64 @@ it.layer(Layer.mergeAll(NodeServices.layer, ServerSettings.layerTest()))(
             expect(reply).not.toHaveProperty("members");
             if (request.command === "roster.list") expect(reply).toHaveProperty("result.members");
           }
+        } finally {
+          NodeFS.rmSync(f.root, { recursive: true, force: true });
+        }
+      }),
+    );
+    it.effect("an issues-only Board refuses messages, tasks, meetings and outcomes, pointing to issues", () =>
+      Effect.gen(function* () {
+        const f = fixture();
+        try {
+          const db = openExistingBoardStore({ path: f.sharedDatabase, readOnly: false });
+          setTaskProjectEnabled(db, projectA, true);
+          db.close();
+          const service = yield* make(
+            f.root,
+            queryFor(() => f.threads),
+          );
+          const scope = f.scope(sourceThreadId, projectA);
+          const writeIssues = (config: unknown) => {
+            NodeFS.mkdirSync(NodePath.join(f.root, "company"), { recursive: true });
+            NodeFS.writeFileSync(
+              NodePath.join(f.root, "company", "issues.json"),
+              JSON.stringify(config),
+              { mode: 0o600 },
+            );
+          };
+          writeIssues({ issuesOnly: true });
+          expect(yield* service.issuesOnly!(projectA)).toBe(true);
+          for (const request of [
+            { command: "message" as const, to: targetThreadId, body: "Hello" },
+            { command: "message" as const, to: "team" as const, body: "Hello all" },
+            { command: "list" as const },
+            { command: "inbox" as const },
+            {
+              command: "task.assign" as const,
+              summary: "Complete the assigned task.",
+              id: "refused-task",
+              key: "refused-task",
+              owner: targetThreadId,
+              title: "Work",
+              body: "Work",
+            },
+            { command: "outcome.list" as const },
+          ]) {
+            const refused = yield* service.execute(scope, request).pipe(Effect.flip);
+            expect(refused.detail).toContain(ISSUES_ONLY_POINTER);
+          }
+          // Everything else still works.
+          const roster = yield* service.execute(scope, { command: "roster.list" as const });
+          expect(roster).toHaveProperty("result.members");
+          // Off again: messages go through.
+          writeIssues({ issuesOnly: false });
+          expect(yield* service.issuesOnly!(projectA)).toBe(false);
+          const sent = yield* service.execute(scope, {
+            command: "message" as const,
+            to: targetThreadId,
+            body: "Hello",
+          });
+          expect(sent).toHaveProperty("result");
         } finally {
           NodeFS.rmSync(f.root, { recursive: true, force: true });
         }
@@ -2016,7 +2075,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, ServerSettings.layerTest()))(
             }),
             { mode: 0o600 },
           );
-          // The configured pair keeps the names it goes by across, and its meeting relay.
+          // The configured pair keeps the names it goes by across.
           NodeFS.writeFileSync(
             NodePath.join(f.root, MESSAGE_LINK_FILE),
             JSON.stringify({
@@ -2039,14 +2098,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, ServerSettings.layerTest()))(
           const operator = f.scope(sourceThreadId, projectA);
           const target = f.scope(targetThreadId, projectB);
           const cos = f.scope(otherThreadId, projectC);
-          const meeting = (yield* service.execute(operator, {
-            command: "meeting.start", key: "linked-meeting", title: "Planning",
-            members: ["northwind-cos"], body: "@northwind-cos your view?",
-          })).result as {id:string};
-          const meetingBoard = openExistingBoardStore({path:f.sharedDatabase,readOnly:true});
-          try {
-            expect(meetingBoard.db.prepare("SELECT actor,kind FROM turnless_meeting_members WHERE meeting_id=? AND kind='link'").get(meeting.id)).toEqual({actor:"turnless-link:northwind-cos",kind:"link"});
-          } finally { meetingBoard.close(); }
 
           // Acme to Northwind, by name.
           const sent = (yield* service.execute(operator, {

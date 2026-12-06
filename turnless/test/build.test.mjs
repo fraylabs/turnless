@@ -54,8 +54,15 @@ test("ordinary builds configure updates without inheriting the live agent enviro
   assert.equal(result.options.env.TURNLESS_BRAND, "dev");
 });
 
-test("public and Dev builds select their brand without vault inputs", async () => {
-  for (const brand of ["dev", "public"]) {
+test("public builds sign in to Turnless, so they need the vault's Google Desktop client", async () => {
+  await assert.rejects(
+    build({ HOME: "/test/home" }, ["node", "build.mjs", "/out", "1.0.0", "public"]),
+    /TURNLESS_VAULT_HELPER/,
+  );
+});
+
+test("Dev builds select their brand without vault inputs", async () => {
+  for (const brand of ["dev"]) {
     const result = await build({ HOME: "/test/home" }, [
       "node",
       "build.mjs",

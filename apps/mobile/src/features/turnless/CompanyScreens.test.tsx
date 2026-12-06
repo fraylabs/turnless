@@ -21,7 +21,6 @@ import { AdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { CompanyWorkspaceProvider } from "./CompanyWorkspace";
 import { CompanyPageRouteScreen } from "./CompanyPageRouteScreen";
 import { IssuesRouteScreen } from "./IssuesRouteScreen";
-import { MeetingsRouteScreen } from "./MeetingsRouteScreen";
 import { RulesRouteScreen } from "./RulesRouteScreen";
 import { SearchRouteScreen } from "./SearchRouteScreen";
 
@@ -71,23 +70,6 @@ const fixture = vi.hoisted(() => {
     _tag: "Success",
     value: { status: "ready", issues: [row(input.projectId)], open: 1, closed: 0 },
   }));
-  const meetingList = vi.fn(async ({ input }: { input: { projectId: string } }) => ({
-    _tag: "Success",
-    value: {
-      status: "ready",
-      options: [{ id: "member-" + input.projectId, title: "Invite " + input.projectId }],
-      meetings: [
-        {
-          id: "meeting-" + input.projectId,
-          project_id: input.projectId,
-          state: "open",
-          title: "Meeting " + input.projectId,
-          started_at: "2026-01-01T00:00:00Z",
-          unread: input.projectId !== "a",
-        },
-      ],
-    },
-  }));
   const message = {
     id: "fixture-message",
     title: "A message",
@@ -109,8 +91,6 @@ const fixture = vi.hoisted(() => {
     agents,
     issueRead,
     issueList,
-    meetingList,
-    meetingMutate: vi.fn(),
     sendReply: vi.fn(),
     boardSnapshot: vi.fn(),
     fetchBoardMessage: vi.fn<
@@ -239,8 +219,6 @@ vi.mock("./useTurnlessHuman", () => ({
     companies: fixture.readDirectory,
     issueRead: fixture.issueRead,
     issueList: fixture.issueList,
-    meetingList: fixture.meetingList,
-    meetingMutate: fixture.meetingMutate,
     memoryDecisions: fixture.memoryDecisions,
     memorySearch: fixture.memorySearch,
   },
@@ -606,7 +584,6 @@ function company(params?: CompanyHomeParams) {
     </CompanyWorkspaceProvider>
   );
 }
-const readFixtureMeetings = fixture.meetingList.getMockImplementation()!;
 const readFixtureIssues = fixture.issueList.getMockImplementation()!;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -615,8 +592,6 @@ beforeEach(() => {
   fixture.companyProjects = null;
   fixture.prepared = { _tag: "Some", value: {} };
   fixture.sendReply.mockReset();
-  fixture.meetingMutate.mockReset();
-  fixture.meetingList.mockReset().mockImplementation(readFixtureMeetings);
   fixture.issueList.mockReset().mockImplementation(readFixtureIssues);
   fixture.boardSnapshot.mockReset().mockResolvedValue({
     people: [],
@@ -648,12 +623,11 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("#240 R1-1 counts the selected company's characters and agents and reads its meetings", async () => {
+it("#240 R1-1 counts the selected company's characters and agents", async () => {
   await act(async () => {
     renderer = create(company({ tab: "chats" }));
   });
   expect(host("CompanyHeader").props.counts).toEqual({ characters: 2, agents: 2, attention: 2 });
-  expect(fixture.meetingList.mock.calls.map(([arg]) => arg.input.projectId)).toEqual(["b", "c"]);
   expect(host("div").props["data-home"].threads.map((thread: { id: string }) => thread.id)).toEqual(
     ["chat-b", "chat-c"],
   );
@@ -677,15 +651,12 @@ it("#240 R1-2 opens one same-numbered item and reads only the Board that listed 
   expect(renderer!.root.findAllByProps({ text: "Wanted for c" })).toHaveLength(1);
 });
 
-it("#240 R1-6 keeps the company header, running meetings and pinned chats in split view", async () => {
+it("#240 R1-6 keeps the company header and pinned chats in split view", async () => {
   fixture.split = true;
   await act(async () => {
     renderer = create(company({ tab: "chats" }));
   });
   expect(host("CompanyHeader").props.name).toBe("Company B");
-  expect(
-    renderer!.root.findAllByProps({ accessibilityLabel: "Meeting b, meeting running" }),
-  ).toHaveLength(1);
   expect(
     renderer!.root.findAllByProps({ accessibilityLabel: "Chat b, pinned chat, Project b" }),
   ).toHaveLength(1);
@@ -810,7 +781,6 @@ it("#240 review: Characters shows progress while the directory is loading", asyn
 });
 
 it.each([
-  ["Meetings", MeetingsRouteScreen, "No meetings yet"],
   ["Work", OutcomesRouteScreen, "No open work"],
   ["Messages", BoardRouteScreen, "No Board is attached"],
 ] as const)("#240 review: %s reports a failed directory with retry", async (_, Screen, empty) => {
@@ -829,7 +799,6 @@ it.each([
 });
 
 it.each([
-  ["Meetings", MeetingsRouteScreen, "No meetings yet", "Loading meetings"],
   ["Work", OutcomesRouteScreen, "No open work", "Loading work"],
 ] as const)(
   "#240 review: %s does not treat an unready snapshot as empty work",
@@ -846,22 +815,6 @@ it.each([
     expect(rendered()).not.toContain(empty);
   },
 );
-
-it("#240 R1-1 Meetings only reads the selected company's projects", async () => {
-  await act(async () => {
-    renderer = create(<MeetingsRouteScreen route={route} />);
-  });
-  expect(rendered()).toContain("Meeting b");
-  expect(rendered()).not.toContain("Meeting a");
-  expect(fixture.meetingList.mock.calls.map(([arg]) => arg.input.projectId)).toEqual(["b", "c"]);
-});
-
-it("#240 R1-1 Company page counts only the selected company's unread meetings", async () => {
-  await act(async () => {
-    renderer = create(<CompanyPageRouteScreen route={route} />);
-  });
-  expect(fixture.meetingList.mock.calls.map(([arg]) => arg.input.projectId)).toEqual(["b", "c"]);
-});
 
 it("#240 R1-1 Work and Finished only show the selected company's work", async () => {
   await act(async () => {
@@ -1269,19 +1222,6 @@ it("#240 P9 keeps the available computer reachable after a link's computer is un
   expect(rendered()).toContain("Chat b, pinned chat");
 });
 
-it("#240 P12 labels the Meetings snapshot retry", async () => {
-  fixture.snapshotStatus = "unavailable";
-  await act(async () => {
-    renderer = create(<MeetingsRouteScreen route={route} />);
-  });
-  const retry = renderer!.root
-    .findAllByProps({ accessibilityLabel: "Retry loading meetings" })
-    .at(-1);
-  expect(retry).toBeDefined();
-  await act(() => retry!.props.onPress());
-  expect(fixture.retryDirectory).toHaveBeenCalledTimes(1);
-});
-
 it("#240 Chats shows only company projects in its filter menu", async () => {
   await act(async () => {
     renderer = create(company({ tab: "chats" }));
@@ -1312,18 +1252,6 @@ it("#240 the sidebar shows only company projects and pending tasks", async () =>
       .map((entry: { pendingTask: { id: string } }) => entry.pendingTask.id)
       .sort(),
   ).toEqual(["pending-b", "pending-c"]);
-});
-
-it("#240 the company header hides the old Meetings summary during a scope switch", async () => {
-  const screen = () => company({ tab: "chats" });
-  await act(async () => {
-    renderer = create(screen());
-  });
-  expect(rendered()).toContain("Meeting b, meeting running");
-  fixture.selected = 0;
-  fixture.meetingList.mockImplementationOnce(() => new Promise(() => {}));
-  await act(async () => renderer!.update(screen()));
-  expect(rendered()).not.toContain("Meeting b, meeting running");
 });
 
 it("#240 Work reports unreadable Boards without claiming that work is empty", async () => {
@@ -1463,7 +1391,6 @@ it("#240 closes a message and switches Boards when its project leaves the compan
 
 it.each([
   ["Messages", () => <BoardRouteScreen route={route} />, "Search Board"],
-  ["Meetings", () => <MeetingsRouteScreen route={route} />, "Meeting b"],
   ["Work", () => <OutcomesRouteScreen route={route} />, "Item b"],
   ["Rules", () => <RulesRouteScreen route={route} />, "No rules yet"],
   ["Search", () => <SearchRouteScreen route={route} />, "Search"],
@@ -1541,80 +1468,14 @@ function buttonWithText(text: string) {
     )!;
 }
 
-const meetingsScreen = () => <MeetingsRouteScreen route={route} />;
 const workScreen = () => <OutcomesRouteScreen route={route} />;
 const boardScreen = () => <BoardRouteScreen route={route} />;
-const meetingTitle = () => renderer!.root.findByProps({ placeholder: "What's this about?" });
 const replyField = () => renderer!.root.findByProps({ accessibilityLabel: "Your reply" });
 
 async function changeCompanyProjects(projects: string[], screen: () => ReactElement) {
   fixture.companyProjects = projects;
   await act(async () => renderer!.update(screen()));
 }
-
-async function openMeetingDraft() {
-  await act(async () => {
-    renderer = create(meetingsScreen());
-  });
-  const startMeeting = host("ScreenOptions").props.options.headerRight();
-  await act(() => startMeeting.props.onPress());
-  await act(() => meetingTitle().props.onChangeText("A synthetic agenda"));
-  await act(() => buttonWithText("Project c").props.onPress());
-  await act(() => buttonWithText("Invite c").props.onPress());
-}
-
-it("#240 A M1 keeps the open meeting sheet and its choices when a project joins", async () => {
-  await openMeetingDraft();
-  const pending = deferredRead<Awaited<ReturnType<typeof fixture.meetingList>>>();
-  fixture.meetingList.mockReturnValueOnce(pending.promise);
-  await changeCompanyProjects(["a", "b", "c"], meetingsScreen);
-  expect(host("Modal").props.visible).toBe(true);
-  expect(meetingTitle().props.value).toBe("A synthetic agenda");
-  expect(buttonWithText("Invite c")).toBeDefined();
-  expect(rendered()).toContain("✓");
-  const list = fixture.meetingList.getMockImplementation()!;
-  await act(async () => pending.resolve(await list({ input: { projectId: "a" } })));
-  expect(host("Modal").props.visible).toBe(true);
-  expect(rendered()).toContain("Meeting a");
-  expect(rendered()).toContain("✓");
-});
-
-it("#240 A removes a departed meeting project and ignores its late list and start responses", async () => {
-  const list = fixture.meetingList.getMockImplementation()!;
-  await openMeetingDraft();
-  const start = deferredRead<unknown>();
-  fixture.meetingMutate.mockReturnValueOnce(start.promise);
-  await act(() => buttonWithText("Start").props.onPress());
-  expect(fixture.meetingMutate.mock.lastCall?.[0].input).toMatchObject({
-    projectId: "c",
-    members: ["member-c"],
-  });
-
-  const late = deferredRead<Awaited<ReturnType<typeof fixture.meetingList>>>();
-  fixture.meetingList
-    .mockResolvedValueOnce(await list({ input: { projectId: "a" } }))
-    .mockResolvedValueOnce(await list({ input: { projectId: "b" } }))
-    .mockReturnValueOnce(late.promise);
-  await changeCompanyProjects(["a", "b", "c"], meetingsScreen);
-  await changeCompanyProjects(["b"], meetingsScreen);
-  await act(async () => {
-    late.resolve(await list({ input: { projectId: "c" } }));
-    start.resolve({ _tag: "Success", value: { status: "accepted", meetingId: "new-meeting" } });
-  });
-  expect(host("Modal").props.visible).toBe(true);
-  expect(meetingTitle().props.value).toBe("A synthetic agenda");
-  expect(rendered()).not.toContain("Invite c");
-  expect(rendered()).not.toContain("Meeting c");
-  expect(buttonWithText("Start").props.disabled).toBe(true);
-  expect(fixture.navigate).not.toHaveBeenCalled();
-
-  fixture.companyProjects = null;
-  fixture.selected = 0;
-  await act(async () => renderer!.update(meetingsScreen()));
-  expect(host("Modal").props.visible).toBe(false);
-  expect(meetingTitle().props.value).toBe("");
-  expect(rendered()).not.toContain("Meeting b");
-});
 
 it("#240 A W1 keeps Finished on project changes and resets it for another company", async () => {
   await act(async () => {
@@ -1835,12 +1696,6 @@ async function deferPollReads<T extends { _tag: string }>(
 
 const polledScreens = [
   [
-    "Meetings",
-    meetingsScreen,
-    (firstFails: boolean) => deferPollReads(fixture.meetingList, firstFails),
-    "Meeting b",
-  ],
-  [
     "Work",
     workScreen,
     (firstFails: boolean) => deferPollReads(fixture.issueList, firstFails),
@@ -1918,97 +1773,6 @@ it("#240 recheck W2 keeps an open Work item expanded when a project joins", asyn
   await changeCompanyProjects(["a", "b", "c"], workScreen);
   expect(rendered().includes("Item a")).toBe(true);
   expect(renderer!.root.findAllByProps({ text: "Wanted for c" })).toHaveLength(1);
-});
-
-it("#240 M4 keeps a new project's meetings when the previous scope's poll finishes", async () => {
-  vi.useFakeTimers();
-  fixture.companyProjects = ["b"];
-  await act(async () => {
-    renderer = create(meetingsScreen());
-  });
-  expect(rendered()).toContain("Meeting b");
-  expect(rendered()).not.toContain("Meeting c");
-
-  const late = deferredRead<Awaited<ReturnType<typeof fixture.meetingList>>>();
-  fixture.meetingList.mockReturnValueOnce(late.promise);
-  await act(async () => vi.advanceTimersByTimeAsync(10_000));
-  expect(fixture.meetingList.mock.calls.map(([arg]) => arg.input.projectId)).toEqual(["b", "b"]);
-
-  await changeCompanyProjects(["b", "c"], meetingsScreen);
-  expect(rendered()).toContain("Meeting c");
-  const oldResponse = await readFixtureMeetings({ input: { projectId: "b" } });
-  await act(async () => late.resolve(oldResponse));
-  expect(rendered().includes("Meeting c")).toBe(true);
-});
-
-it("#240 recheck M2 clears the draft choice when its Board disappears from a ready snapshot", async () => {
-  await openMeetingDraft();
-  fixture.snapshotProjects = ["b"];
-  await act(async () => renderer!.update(meetingsScreen()));
-
-  expect(rendered().includes("Invite b")).toBe(true);
-  expect(rendered().includes("Invite c")).toBe(false);
-  expect(meetingTitle().props.value).toBe("A synthetic agenda");
-  expect(buttonWithText("Start").props.disabled).toBe(true);
-
-  fixture.meetingMutate.mockResolvedValue({
-    _tag: "Success",
-    value: { status: "accepted", meetingId: "new-meeting" },
-  });
-  await act(() => buttonWithText("Invite b").props.onPress());
-  await act(async () => buttonWithText("Start").props.onPress());
-  expect(fixture.meetingMutate.mock.lastCall?.[0].input).toMatchObject({
-    projectId: "b",
-    members: ["member-b"],
-  });
-});
-
-it("#240 recheck M3 keeps the draft choice while the Board snapshot is unavailable", async () => {
-  await openMeetingDraft();
-  fixture.snapshotStatus = "unavailable";
-  await act(async () => renderer!.update(meetingsScreen()));
-  expect(buttonWithText("Start").props.disabled).toBe(true);
-
-  fixture.snapshotStatus = "ready";
-  await act(async () => renderer!.update(meetingsScreen()));
-  expect(rendered().includes("✓")).toBe(true);
-  expect(buttonWithText("Start").props.disabled).toBe(false);
-});
-
-it("#240 recheck m7 pins the Board when the first member is picked", async () => {
-  await act(async () => {
-    renderer = create(meetingsScreen());
-  });
-  await act(() => host("ScreenOptions").props.options.headerRight().props.onPress());
-  await act(() => meetingTitle().props.onChangeText("A synthetic agenda"));
-  await act(() => buttonWithText("Invite b").props.onPress());
-  const pending = deferredRead<Awaited<ReturnType<typeof fixture.meetingList>>>();
-  const list = fixture.meetingList.getMockImplementation()!;
-  fixture.meetingList.mockReturnValueOnce(pending.promise);
-  await changeCompanyProjects(["a", "b", "c"], meetingsScreen);
-  await act(async () => pending.resolve(await list({ input: { projectId: "a" } })));
-
-  fixture.meetingMutate.mockResolvedValue({
-    _tag: "Success",
-    value: { status: "accepted", meetingId: "new-meeting" },
-  });
-  await act(async () => buttonWithText("Start").props.onPress());
-  expect(fixture.meetingMutate.mock.lastCall?.[0].input).toMatchObject({
-    projectId: "b",
-    members: ["member-b"],
-  });
-});
-
-it("#240 recheck m6 does not claim a changed Board list is empty while it loads", async () => {
-  fixture.companyProjects = [];
-  await act(async () => {
-    renderer = create(meetingsScreen());
-  });
-  expect(rendered().includes("No meetings yet")).toBe(true);
-  fixture.meetingList.mockReturnValueOnce(deferredRead<never>().promise);
-  await changeCompanyProjects(["b"], meetingsScreen);
-  expect(rendered().includes("No meetings yet")).toBe(false);
-  expect(rendered().includes("Loading meetings")).toBe(true);
 });
 
 it("#240 recheck w1 hides departed work while the replacement Board read is pending", async () => {

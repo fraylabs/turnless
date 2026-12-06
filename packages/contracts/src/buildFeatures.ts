@@ -15,6 +15,15 @@ export const DEV_OPEN_MCP_INCLUDED =
     ? true // Unbundled managed development and tests.
     : __TURNLESS_DEV_OPEN_MCP__;
 
+declare const __TURNLESS_INTERNAL_TOOLS__: boolean;
+// The company's own machinery: remote machine, delegated accounts, credential filling, Mac window
+// control, phone relay, extra providers and packs. Off only in builds whose brand profile says
+// internalTools: false (the public app). Unbundled development and tests keep it.
+export const INTERNAL_TOOLS_INCLUDED =
+  typeof __TURNLESS_INTERNAL_TOOLS__ === "undefined"
+    ? true // Unbundled managed development and tests.
+    : __TURNLESS_INTERNAL_TOOLS__;
+
 export interface TurnlessBuildDomains {
   readonly accounts?: string;
   readonly site: string;

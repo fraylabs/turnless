@@ -14,12 +14,10 @@ import {
  * that was already waiting when the server started is announced again.
  */
 export interface PushNotification {
-  readonly kind: "needs-you" | "done" | "meeting-mention";
+  readonly kind: "needs-you" | "done";
   readonly title: string;
   /** Stable per item, so a retried send replaces rather than duplicates on the phone. */
   readonly collapseId: string;
-  /** Full local identifier used for retry tracking; never sent to the relay. */
-  readonly trackingKey?: string;
   readonly data: Readonly<Record<string, string>>;
 }
 
@@ -28,7 +26,6 @@ export interface NotifierState {
   readonly inbox: ReadonlyArray<string>;
   /** Tasks you were asked about and that haven't finished yet (key → title). */
   readonly awaiting: Readonly<Record<string, string>>;
-  readonly meetingMentions?: ReadonlyArray<string>;
 }
 
 /** Keeps the persisted state small however long the server runs. */
@@ -95,38 +92,8 @@ export function diffNotifications(
     state: {
       inbox: inboxKeys,
       awaiting: Object.fromEntries(entries.slice(Math.max(0, entries.length - MAX_AWAITING))),
-      ...(previous?.meetingMentions ? {meetingMentions:previous.meetingMentions} : {}),
     },
   };
-}
-
-/** The first successful read is a baseline; only explicit mentions become push. */
-export function diffMeetingNotifications(
-  previous: NotifierState | null,
-  mentions: ReadonlyArray<{id:string;meetingId:string;projectId:string;title:string;author:string}>,
-  environmentId: string,
-): {notifications:ReadonlyArray<PushNotification>; meetingMentions:ReadonlyArray<string>} {
-  const limited = mentions.slice(0,1000);
-  const seen = new Set(previous?.meetingMentions ?? []);
-  const notifications = previous?.meetingMentions === undefined ? [] : limited.filter(item=>!seen.has(key(item.projectId,item.id))).map(item=>({
-    kind:"meeting-mention" as const,
-    trackingKey:key(item.projectId,item.id),
-    title:short(`${item.author} mentioned you in ${item.title}`),
-    collapseId:`meeting:${item.id}`.slice(0,64),
-    data:{[TURNLESS_PUSH_DATA.environmentId]:environmentId,[TURNLESS_PUSH_DATA.meetingId]:item.meetingId,[TURNLESS_PUSH_DATA.meetingProjectId]:item.projectId},
-  }));
-  return {notifications,meetingMentions:[...new Set([...limited.map(item=>key(item.projectId,item.id)), ...seen])].slice(0,1000)};
-}
-
-/** Only advance a pending mention once its push has been accepted. */
-export function meetingNotificationCheckpoint(
-  state: NotifierState,
-  meeting: ReturnType<typeof diffMeetingNotifications> | null,
-  delivered: boolean,
-): NotifierState {
-  return meeting && (meeting.notifications.length === 0 || delivered)
-    ? {...state,meetingMentions:meeting.meetingMentions}
-    : state;
 }
 
 export function sameNotifierState(a: NotifierState | null | undefined, b: NotifierState): boolean {
@@ -135,15 +102,8 @@ export function sameNotifierState(a: NotifierState | null | undefined, b: Notifi
     left.length === right.length && left.every((value, index) => value === right[index]);
   const aKeys = Object.keys(a.awaiting);
   const bKeys = Object.keys(b.awaiting);
-  return sameList(a.inbox, b.inbox) && sameList(a.meetingMentions ?? [], b.meetingMentions ?? []) &&
-    (a.meetingMentions === undefined) === (b.meetingMentions === undefined) &&
+  return sameList(a.inbox, b.inbox) &&
     aKeys.length === bKeys.length && aKeys.every((key) => a.awaiting[key] === b.awaiting[key]);
-}
-
-/** An accepted phone is enough; repeated total failure stops after three tries. */
-export function meetingPushAttempt(attempts: number, accepted: boolean, allUnregistered: boolean) {
-  const next = attempts + 1;
-  return { attempts: next, complete: accepted || allUnregistered || next >= 3 };
 }
 
 /** The phone's app-icon badge: the same Needs you count the desktop shows. */

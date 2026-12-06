@@ -1345,9 +1345,9 @@ const computerSecretCreate = Effect.fn("Turnless.computerSecretCreate")(function
         const errorCode = cause instanceof ComputerUseSecretProviderFailure ? cause.providerErrorCode : safeProviderErrorCode(cause);
         if (category === "connection_not_granted") {
           const connection = cause instanceof ComputerUseSecretProviderFailure ? cause.connection : undefined;
-          return invalid(`Private handle creation failed (provider_handle_create, connection_not_granted): this seat has no ActAs grant for the ${connection ? `connection ${connection}` : "connection this step needs"}; ask the ActAs custody owner to approve it. Stop this machine without retrying.`);
+          return invalid(`Private handle creation failed (provider_handle_create, connection_not_granted): this seat has no ActAs grant for the ${connection ? `connection ${connection}` : "connection this step needs"}; ask the ActAs custody owner to approve it.`);
         }
-        return invalid(`Private handle creation failed (provider_handle_create, ${category}, ${errorName}${errorCode ? `, ${errorCode}` : ""}; inbox query not started). Stop this machine without retrying.`);
+        return invalid(`Private handle creation failed (provider_handle_create, ${category}, ${errorName}${errorCode ? `, ${errorCode}` : ""}; inbox query not started).`);
       },
     });
   });
@@ -1911,11 +1911,11 @@ export const computerUse = {
         session.receipt.failures.push({ at: nowIso(), operation: "secret_open_link", detail: step, step: step.replace(/[^a-z_]/gi, "_").slice(0, 64), ...providerDiagnostics });
         save(session);
         const diagnostic = [providerDiagnostics.providerErrorName, providerDiagnostics.providerErrorCode].filter(Boolean).join(", ");
-        throw new Error(`The private verification-link action failed (${step})${diagnostic ? `, ${diagnostic}` : ""}; stop this machine without retrying.`);
+        throw new Error(`The private verification-link action failed (${step})${diagnostic ? `, ${diagnostic}` : ""}.`);
       }
-    }), catch: (cause) => Schema.is(ProjectBoardFailure)(cause) ? cause : invalid(cause instanceof Error && /^The private verification-link action failed \([a-z_ ]+\)(?:, (?:Error|TypeError|SyntaxError|AbortError|TimeoutError|ComputerUseSecretProviderFailure|OtherError))?(?:, (?:LINK_[A-Z_]{1,32}|HTTP_[45]\d\d|E[A-Z_]{2,24}|UND_ERR_[A-Z_]{1,24}|auth|host_grant|request_shape|not_found|field_missing|upstream_rejected|upstream_unavailable))?; stop this machine without retrying\.$/i.test(cause.message)
+    }), catch: (cause) => Schema.is(ProjectBoardFailure)(cause) ? cause : invalid(cause instanceof Error && /^The private verification-link action failed \([a-z_ ]+\)(?:, (?:Error|TypeError|SyntaxError|AbortError|TimeoutError|ComputerUseSecretProviderFailure|OtherError))?(?:, (?:LINK_[A-Z_]{1,32}|HTTP_[45]\d\d|E[A-Z_]{2,24}|UND_ERR_[A-Z_]{1,24}|auth|host_grant|request_shape|not_found|field_missing|upstream_rejected|upstream_unavailable))?\.$/i.test(cause.message)
       ? cause.message
-      : "The private verification-link action failed or became uncertain; stop this machine without retrying.") });
+      : "The private verification-link action failed or became uncertain.") });
   }),
   secretType: Effect.fn("Turnless.computerSecretType")(function* (invocation: McpInvocationContext.McpInvocationScope, input: { handle: string; observedOrigin?: string; observedAppWindow?: string; focusedField: SecretField; focusedFieldConfirmed: boolean; x: number; y: number; width: number; height: number; confirmField?: { x: number; y: number; width: number; height: number } }) {
     const session = yield* active(process.env.TURNLESS_EXPERIMENT_ROOT, invocation);
@@ -2143,11 +2143,11 @@ export const computerUse = {
               : attempt.providerErrorCode === "field_missing"
                 ? `; the login item has no ${lease.kind === "identifier" ? identifierField : "password"}`
                 : "";
-          throw invalid(`Private input failed at ${attempt.failureStep ?? "private_input_uncertain"}${providerCategory ? ` (${providerCategory})` : ""}${attempt.providerErrorName ? `, ${attempt.providerErrorName}` : ""}${attempt.providerErrorCode ? `, ${attempt.providerErrorCode}` : ""}${attempt.providerCodeLength !== undefined ? ` (the mailed code has ${attempt.providerCodeLength} digits; set the site's verification.codeLength)` : ""}${vaultFailureHint}${inboxSummary}; stop this machine without retrying.`);
+          throw invalid(`Private input failed at ${attempt.failureStep ?? "private_input_uncertain"}${providerCategory ? ` (${providerCategory})` : ""}${attempt.providerErrorName ? `, ${attempt.providerErrorName}` : ""}${attempt.providerErrorCode ? `, ${attempt.providerErrorCode}` : ""}${attempt.providerCodeLength !== undefined ? ` (the mailed code has ${attempt.providerCodeLength} digits; set the site's verification.codeLength)` : ""}${vaultFailureHint}${inboxSummary}.`);
         }
         return { typed: true as const, screenshotPaused: !changeInput, providerHandleRevoked: revokeConfirmed };
       }),
-      catch: (cause) => Schema.is(ProjectBoardFailure)(cause) ? cause : invalid("Private input failed or became uncertain; stop this machine without retrying."),
+      catch: (cause) => Schema.is(ProjectBoardFailure)(cause) ? cause : invalid("Private input failed or became uncertain."),
     });
   }),
   secretSubmit: Effect.fn("Turnless.computerSecretSubmit")(function* (invocation: McpInvocationContext.McpInvocationScope) {

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
-import { AgentListItem, ListTabs, MeetingRow, StateDot } from "./CompanyListParts";
+import { AgentListItem, ListTabs, StateDot } from "./CompanyListParts";
 import { GlobeLink } from "./GlobeLink";
 
 type LinkProps = {
@@ -90,16 +90,4 @@ it("#90-B4 a globe opens the live view of the page; no globe without an open pag
       />,
     ),
   ).not.toContain("/browser/");
-});
-
-it("#90-B5 a running meeting is a row in the Chats tab, with a grey dot while unread", () => {
-  const html = renderToStaticMarkup(
-    <MeetingRow room={{ id: "m1", title: "Launch plan", unread: true }} />,
-  );
-  expect(html).toContain('href="/meetings/m1"');
-  expect(html).toContain("Launch plan");
-  expect(html).toContain('aria-label="Unread"');
-  expect(renderToStaticMarkup(<MeetingRow room={{ id: "m2", title: "Retro" }} />)).not.toContain(
-    "Unread",
-  );
 });

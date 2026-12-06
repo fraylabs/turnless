@@ -26,6 +26,7 @@ import { CursorDriver, type CursorDriverEnv } from "./Drivers/CursorDriver.ts";
 import { GrokDriver, type GrokDriverEnv } from "./Drivers/GrokDriver.ts";
 import { OpenCodeDriver, type OpenCodeDriverEnv } from "./Drivers/OpenCodeDriver.ts";
 import { AntigravityDriver, type AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
+import { INTERNAL_TOOLS_INCLUDED } from "@t3tools/contracts";
 import type { AnyProviderDriver } from "./ProviderDriver.ts";
 
 /**
@@ -49,8 +50,6 @@ export type BuiltInDriversEnv =
 export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [
   CodexDriver,
   ClaudeDriver,
-  CursorDriver,
-  GrokDriver,
-  OpenCodeDriver,
-  AntigravityDriver,
+  // Only Claude and Codex are run and checked daily; the public app offers just those two.
+  ...(INTERNAL_TOOLS_INCLUDED ? [CursorDriver, GrokDriver, OpenCodeDriver, AntigravityDriver] : []),
 ];

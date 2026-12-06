@@ -91,12 +91,14 @@ it("source brands do not enable open MCP", () => {
   for (const [file, brand] of brands) assert.equal(brand.devOpenMcp, false, `${file} devOpenMcp`);
 });
 
-it("the public brand has no pooling, no dev MCP and no default update feed", () => {
+it("the public brand has no pooling and no dev MCP, and updates from turnless.sh", () => {
   const brand = loadBrands().get("public")!;
   assert.equal(brand.subscriptionPoolingIncluded, false);
   assert.equal(brand.subscriptionPoolingDefault, false);
   assert.equal(brand.devOpenMcp, false);
-  assert.equal(brand.updateFeed, false);
+  assert.equal(brand.internalTools, false, "strangers never get our own machinery");
+  assert.equal(brand.updateFeed, true);
+  assert.equal(brand.domains.updates, "updates.turnless.sh");
   assert.equal(brand.appId, "sh.turnless.desktop");
 });
 

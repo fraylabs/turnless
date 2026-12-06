@@ -17,7 +17,6 @@ import {
   type ThreadActionMenuId,
 } from "../components/threadActionMenu.logic";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
-import { projectEnvironment } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { turnlessHumanEnvironment } from "../state/turnlessHuman";
 import { randomUUID } from "../lib/utils";
@@ -104,7 +103,6 @@ export function useThreadActionMenu(input: {
   const setTeamMembership = useAtomCommand(turnlessHumanEnvironment.team, {
     reportFailure: false,
   });
-  const updateProject = useAtomCommand(projectEnvironment.update, { reportFailure: false });
   const handleNewThread = useNewThreadHandler();
   const markThreadUnread = useUiStateStore((s) => s.markThreadUnread);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
@@ -149,13 +147,9 @@ export function useThreadActionMenu(input: {
         };
         const isRegeneratingTitle = thread.titleRegeneration != null;
         const snoozePresets = resolveSnoozePresets(now, timestampFormat);
-        const project = projects.find(
-          (candidate) =>
-            candidate.environmentId === thread.environmentId && candidate.id === thread.projectId,
-        );
         const items = buildThreadActionMenuItems({
           branch: thread.branch ?? null,
-          ...(onTeam === undefined ? {} : { onTeam, projectScratch: project?.scratch === true }),
+          ...(onTeam === undefined ? {} : { onTeam }),
           ...(onSkillRole ? { canPickRole: true } : {}),
           isPinned: thread.pinnedAt != null,
           isSettled: supports.settlement && thread.settledOverride === "settled",
@@ -230,15 +224,6 @@ export function useThreadActionMenu(input: {
             }
             return;
           }
-          case "project-scratch":
-          case "project-unscratch":
-            await reportFailure("Could not move the project", () =>
-              updateProject({
-                environmentId: thread.environmentId,
-                input: { projectId: thread.projectId, scratch: action === "project-scratch" },
-              }),
-            );
-            return;
           case "project-settings": {
             const project = projects.find(
               (candidate) =>
@@ -407,7 +392,6 @@ export function useThreadActionMenu(input: {
       timestampFormat,
       unsettleThread,
       unsnoozeThread,
-      updateProject,
       updateThreadMetadata,
     ],
   );

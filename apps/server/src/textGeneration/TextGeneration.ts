@@ -153,6 +153,16 @@ export interface BotReviewInput {
   readonly reads: ReadonlyArray<string>;
 }
 
+export interface CameraAnswerGenerationInput {
+  /** Absolute path of the picture. */
+  readonly imagePath: string;
+  readonly modelSelection: ModelSelection;
+}
+
+export interface CameraAnswerPrepareInput {
+  readonly modelSelection: ModelSelection;
+}
+
 /**
  * TextGeneration - Service tag for commit and change request text generation.
  */
@@ -184,6 +194,14 @@ export class TextGeneration extends Context.Service<
       BotReviewOutput & { readonly turns?: number; readonly deniedTools?: ReadonlyArray<string> },
       TextGenerationError
     >;
+    /** Answer the question shown in one picture, in text (Codex instances only). */
+    readonly generateCameraAnswer?: (
+      input: CameraAnswerGenerationInput,
+    ) => Effect.Effect<{ answer: string }, TextGenerationError>;
+    /** Get ready for camera answers, so the first picture is answered as fast as the rest. */
+    readonly prepareCameraAnswer?: (
+      input: CameraAnswerPrepareInput,
+    ) => Effect.Effect<void, TextGenerationError>;
     /**
      * Generate a commit message from staged change context.
      */
@@ -219,7 +237,8 @@ type TextGenerationOp =
   | "generateThreadTitle"
   | "generateHistoryLine"
   | "generateReview"
-  | "generateBotReview";
+  | "generateBotReview"
+  | "generateCameraAnswer";
 
 const refreshingHelpers = new WeakSet<ProviderInstance>();
 
@@ -361,6 +380,25 @@ export const makeTextGenerationFromRegistry = (
                   detail: "This provider cannot review code.",
                 }),
               ),
+        ),
+      ),
+    generateCameraAnswer: (input) =>
+      resolveInstance(registry, "generateCameraAnswer", input.modelSelection, policy).pipe(
+        Effect.flatMap((textGeneration) =>
+          textGeneration.generateCameraAnswer
+            ? textGeneration.generateCameraAnswer(input)
+            : Effect.fail(
+                new TextGenerationError({
+                  operation: "generateCameraAnswer",
+                  detail: "This provider cannot answer from a picture.",
+                }),
+              ),
+        ),
+      ),
+    prepareCameraAnswer: (input) =>
+      resolveInstance(registry, "generateCameraAnswer", input.modelSelection, policy).pipe(
+        Effect.flatMap(
+          (textGeneration) => textGeneration.prepareCameraAnswer?.(input) ?? Effect.void,
         ),
       ),
     generateBotReview: (input) =>

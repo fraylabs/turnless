@@ -5,6 +5,7 @@ import {
   accountButtonView,
   reachLine,
   SIGN_IN_PROMISE,
+  emailSignInStep,
 } from "./SidebarAccountButton.logic";
 
 const reach = (state: "off" | "starting" | "running" | "failed", reason: string | null = null) => ({
@@ -113,10 +114,49 @@ describe("accountButtonView", () => {
 
 describe("reachLine", () => {
   it("names why a signed-in Mac can't be reached", () => {
-    expect(reachLine(reach("failed", "This Mac isn't on the Turnless Mobile list yet."))).toBe(
-      "This Mac isn't on the Turnless Mobile list yet.",
+    expect(reachLine(reach("failed", "The relay refused the request."))).toBe(
+      "The relay refused the request.",
     );
+    expect(reachLine(reach("starting", "Needs Turnless Mobile on your account."))).toBe(
+      "Needs Turnless Mobile on your account.",
+    );
+    expect(reachLine(reach("starting"))).toBe("Setting up this Mac's private address…");
     expect(reachLine(reach("off"))).toContain("off in Settings");
     expect(reachLine(reach("running"))).toBe("Your iPhone on this account reaches this Mac.");
+  });
+});
+
+describe("emailSignInStep", () => {
+  it("asks for the address first and sends a code once it reads as an address", () => {
+    expect(emailSignInStep({ email: "pat", code: "", codeSent: false, busy: false })).toEqual({
+      description: "Use the address you sign in with on your iPhone. We'll email you a code.",
+      action: "Send code",
+      canSubmit: false,
+    });
+    expect(
+      emailSignInStep({ email: "pat@example.com", code: "", codeSent: false, busy: false })
+        .canSubmit,
+    ).toBe(true);
+  });
+
+  it("then asks for the six digits it sent, and waits while a call runs", () => {
+    const step = emailSignInStep({
+      email: " pat@example.com ",
+      code: "12345",
+      codeSent: true,
+      busy: false,
+    });
+    expect(step.description).toBe("Enter the 6-digit code we sent to pat@example.com.");
+    expect(step.canSubmit).toBe(false);
+    expect(
+      emailSignInStep({ email: "pat@example.com", code: "123 456", codeSent: true, busy: false })
+        .canSubmit,
+    ).toBe(true);
+    expect(
+      emailSignInStep({ email: "pat@example.com", code: "123456", codeSent: true, busy: true }),
+    ).toMatchObject({
+      action: "Signing in…",
+      canSubmit: false,
+    });
   });
 });

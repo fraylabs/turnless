@@ -8,7 +8,7 @@ import { ServerConfig } from "../../../config.ts";
 import { isSupportedActAsManagementAction, safeActAsInventoryResult } from "./actasManagementAction.ts";
 import { agentScratch, writeBoundaryFor } from "../../../coordination/WriteBoundaries.ts";
 import { ProjectionSnapshotQuery } from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
-import { holdsSite, runHolds } from "../../agentRunSeats.ts";
+import { agentRunWorkflow, agentRunWorkflowSeat, holdsSite, runHolds, WORKFLOW_SKILL_PREFIX, workflowSeatId } from "../../agentRunSeats.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { ProjectBoardFailure, ProjectBoardService, type ProjectBoardScope } from "../../ProjectBoardService.ts";
 
@@ -116,11 +116,14 @@ export function custodyRefusalDetail(status: number, body: unknown): string {
  * The complete native roster ActAs seat access is enrolled against: the active Board members plus the versions of
  * their active roster rows. Host custody checks enrollment and the roster keepalive against this same proof.
  */
+const installedTable = (store: BoardStore, name: string) =>
+  Boolean(store.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name));
+
 export function nativeActAsRoster(store: BoardStore, memberIds: readonly string[]) {
   const activeThreadIds = [...new Set(memberIds)].sort();
   const active = new Set(activeThreadIds);
   let rosterRows: Array<{ project_id: string; native_thread_id: string; version: number }> = [];
-  const installed = store.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='turnless_agent_roster'").get();
+  const installed = installedTable(store, "turnless_agent_roster");
   if (installed) {
     const rows = store.db.prepare("SELECT project_id,native_thread_id,version FROM turnless_agent_roster WHERE lifecycle='active'")
       .all() as Array<Record<string, unknown>>;
@@ -130,9 +133,20 @@ export function nativeActAsRoster(store: BoardStore, memberIds: readonly string[
       .map((row) => ({ project_id: row.project_id, native_thread_id: row.native_thread_id, version: row.version }))
       .sort((a, b) => a.project_id.localeCompare(b.project_id) || a.native_thread_id.localeCompare(b.native_thread_id));
   }
-  const nativeRosterProofDigest = createHash("sha256").update(JSON.stringify({
-    activeThreadIds: [...activeThreadIds].sort(), rosterRows,
-  })).digest("hex");
+  // Each applied workflow is a seat of its own in ActAs (a UUID from its wf- skill's name and creation), so its access
+  // is its own and its runs never borrow their character's. Host custody lets that seat act only for a live run.
+  const workflows = installedTable(store, "turnless_skills")
+    ? (store.db.prepare("SELECT name, created_at FROM turnless_skills WHERE substr(name,1,?)=?")
+      .all(WORKFLOW_SKILL_PREFIX.length, WORKFLOW_SKILL_PREFIX) as Array<Record<string, unknown>>)
+      .flatMap((row) => typeof row.name === "string" && typeof row.created_at === "string" &&
+        /^wf-[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/.test(row.name) ? [workflowSeatId(row.name, row.created_at)] : [])
+      .sort()
+    : [];
+  if (workflows.length) activeThreadIds.push(...workflows.filter((seat) => !active.has(seat)));
+  activeThreadIds.sort();
+  const nativeRosterProofDigest = createHash("sha256").update(JSON.stringify(workflows.length
+    ? { activeThreadIds: [...activeThreadIds].sort(), rosterRows, workflows }
+    : { activeThreadIds: [...activeThreadIds].sort(), rosterRows })).digest("hex");
   return { activeThreadIds, nativeRosterProofDigest };
 }
 
@@ -222,16 +236,23 @@ export const actasConnect = Effect.fn("Turnless.actasConnect")(function* (
   } else if (request.command === "actas.connect") {
     const query = yield* ProjectionSnapshotQuery;
     const snapshot = yield* query.getShellSnapshot().pipe(Effect.mapError(() => fail("The seat workspace could not be read.")));
-    const thread = snapshot.threads.find(t => t.id === scope.invokingThreadId && t.archivedAt === null);
+    // A workflow's run connects as its workflow, into its own folder; never as its character.
+    const runId = invocation.agentRunThreadId;
+    const workflow = agentRunWorkflow(runId);
+    const asThread = workflow === undefined ? scope.invokingThreadId : runId!;
+    const thread = snapshot.threads.find(t => t.id === asThread && t.archivedAt === null);
     const project = snapshot.projects.find(p => p.id === scope.projectId);
     if (!thread || !project) return yield* fail("The seat workspace is no longer available.");
     const scratch = yield* Effect.try({
-      try: () => writeBoundaryFor({ threadId: scope.invokingThreadId,
-        cwd: thread.worktreePath ?? project.workspaceRoot })?.scratch ?? agentScratch(project.workspaceRoot, scope.invokingThreadId),
+      try: () => writeBoundaryFor({ threadId: asThread,
+        cwd: thread.worktreePath ?? project.workspaceRoot })?.scratch ?? agentScratch(project.workspaceRoot, asThread),
       catch: () => fail("The seat temporary folder could not be prepared."),
     });
-    operation = { operation: "connect", connection: request.connection,
-      minutes: request.minutes ?? 15, threadId: scope.invokingThreadId, scratch };
+    operation = workflow === undefined
+      ? { operation: "connect", connection: request.connection,
+        minutes: request.minutes ?? 15, threadId: scope.invokingThreadId, scratch }
+      : { operation: "connect", connection: request.connection,
+        minutes: request.minutes ?? 15, threadId: agentRunWorkflowSeat(runId)!, runId, scratch };
   } else {
     return yield* fail("Use a supported ActAs access or management command.");
   }

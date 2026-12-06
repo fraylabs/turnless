@@ -79,6 +79,7 @@ describe("relay client against the relay Worker", () => {
     const endpoint = await requestEndpoint(mac, fetcher);
     expect(endpoint.url).toMatch(/^https:\/\/[a-z2-9]{12}-m\.turnless\.sh$/);
     expect(endpoint.connectUrl).toBe("wss://relay.turnless.sh/v1/connect");
+    expect(endpoint.allowed).toBe(true);
     const tunnel = await requestTunnel(mac, 3773, fetcher);
     expect(tunnel.url).toMatch(/^https:\/\/mac-[a-z2-9]{12}\.turnless\.sh$/);
     expect(tunnel.connectorToken).toBe("token-9");
@@ -104,6 +105,10 @@ describe("relay client against the relay Worker", () => {
       status: 402,
       code: "mobile-required",
     });
+    // A Mac the relay won't carry yet still gets its address, and is told it isn't let in.
+    const endpoint = await requestEndpoint(mac, fetcher);
+    expect(endpoint.url).toMatch(/^https:\/\/[a-z2-9]{12}-m\.turnless\.sh$/);
+    expect(endpoint.allowed).toBe(false);
     await expect(requestTunnel(await identity(), 3773, fetcher)).rejects.toBeInstanceOf(
       RelayRequestError,
     );

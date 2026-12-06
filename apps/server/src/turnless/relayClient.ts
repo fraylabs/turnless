@@ -78,7 +78,14 @@ export function registerMac(identity: RelayIdentity, fetcher: typeof fetch = fet
  * open. The launch path: no tunnel or DNS record per Mac.
  */
 export function requestEndpoint(identity: RelayIdentity, fetcher: typeof fetch = fetch) {
-  return call<{ ok: true; url: string; connectUrl: string }>(identity, "/v1/endpoint", {}, fetcher);
+  // `allowed` is false while the relay won't carry this Mac (no plan on its account yet). An
+  // older or self-hosted relay doesn't say; read a missing value as allowed.
+  return call<{ ok: true; url: string; connectUrl: string; allowed?: boolean }>(
+    identity,
+    "/v1/endpoint",
+    {},
+    fetcher,
+  );
 }
 
 /** This Mac's named tunnel (internal testing): a stable public URL and the token cloudflared runs with. */

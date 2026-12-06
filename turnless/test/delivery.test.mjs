@@ -40,6 +40,8 @@ import {
   startedDeliveries,
   QUESTION_REMIND_MS,
   QUESTION_REMINDERS,
+  FINISHED_RESULT,
+  deliveryPrompt,
 } from "../modules/coordination/delivery.mjs";
 import * as messageDelivery from "../modules/coordination/messages.mjs";
 const { linkBounceCause, queueMessage, relayLinkBounce, sendLinkedMessage } = messageDelivery;
@@ -122,6 +124,45 @@ test("an idle agent gets its oldest task, one at a time, and done closes it", (t
   assert.equal(readTask(store, principal("owner"), "first").state, "done");
   assert.deepEqual(startedDeliveries(store, "p"), []);
   assert.equal(nextDeliveries(store, "p")[0].taskId, "second");
+});
+
+test("on an issues-only Board a completed turn finishes its task and the next one starts", (t) => {
+  const { store, principal, assign, deliver } = fixture(t);
+  assign("first");
+  assign("second");
+  const next = deliver("owner", "turn-1");
+  const prompt = deliveryPrompt(store, next.eventId, { finishes: true });
+  assert.ok(!prompt.includes("task.dispose"), prompt);
+  assert.match(prompt, /When your turn ends, this work is finished\./);
+  assert.match(deliveryPrompt(store, next.eventId), /End with task\.dispose/);
+  const result = endDelivery(store, next.eventId, {
+    cause: "The turn ended without done",
+    completed: true,
+    finishes: true,
+  });
+  assert.deepEqual(result, { state: "done", taskId: "first" });
+  const done = readTask(store, principal("owner"), "first");
+  assert.equal(done.state, "done");
+  assert.equal(done.result, FINISHED_RESULT);
+  assert.equal(
+    store.db.prepare("SELECT request_status FROM messages WHERE id='first'").get().request_status,
+    "done",
+  );
+  assert.deepEqual(startedDeliveries(store, "p"), []);
+  assert.equal(nextDeliveries(store, "p")[0].taskId, "second");
+});
+
+test("on an issues-only Board a turn that fails still retries", (t) => {
+  const { store, principal, assign, deliver } = fixture(t);
+  assign();
+  const next = deliver("owner", "turn-1");
+  const result = endDelivery(store, next.eventId, {
+    cause: "The turn failed",
+    completed: false,
+    finishes: true,
+  });
+  assert.deepEqual(result, { state: "queued", taskId: "task", retries: 1 });
+  assert.equal(readTask(store, principal("owner"), "task").state, "queued");
 });
 
 test("a turn that ends without done is requeued with the continue note, then blocked to the assigner", (t) => {

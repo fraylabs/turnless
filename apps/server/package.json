@@ -28,6 +28,7 @@
     "@effect/sql-sqlite-bun": "catalog:",
     "@ff-labs/fff-node": "0.9.4",
     "@opencode-ai/sdk": "^1.3.15",
+    "@noble/post-quantum": "catalog:",
     "@turnless/board-engine": "file:../../turnless/vendor/board.tgz",
     "effect": "catalog:",
     "msgpackr-extract": "3.0.4",

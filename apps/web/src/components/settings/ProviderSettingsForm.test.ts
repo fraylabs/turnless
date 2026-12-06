@@ -23,44 +23,20 @@ describe("ProviderSettingsForm helpers", () => {
   });
 
   it("sources labels and descriptions from schema annotations", () => {
-    const opencode = DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("opencode")];
-    expect(opencode).toBeDefined();
+    const codex = DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("codex")];
+    expect(codex).toBeDefined();
 
-    const serverPassword = deriveProviderSettingsFields(opencode!).find(
-      (field) => field.key === "serverPassword",
+    const binaryPath = deriveProviderSettingsFields(codex!).find(
+      (field) => field.key === "binaryPath",
     );
 
-    expect(serverPassword).toMatchObject({
-      label: "Server password",
-      description: "Stored in plain text on disk.",
-      control: "password",
+    expect(binaryPath).toMatchObject({
+      label: "Binary path",
+      description: "Path to the Codex binary used by this instance.",
     });
   });
 
-  it("derives a select control with its choices for the Antigravity sign-in method", () => {
-    const antigravity = DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("antigravity")];
-    expect(antigravity).toBeDefined();
-
-    const fields = deriveProviderSettingsFields(antigravity!);
-    expect(fields.map((field) => field.key)).toEqual([
-      "authMethod",
-      "apiKey",
-      "gcpProject",
-      "gcpLocation",
-      "binaryPath",
-    ]);
-    const authMethod = fields.find((field) => field.key === "authMethod");
-    expect(authMethod).toMatchObject({ control: "select", clearWhenEmpty: "omit" });
-    expect(authMethod?.options?.map((option) => option.value)).toEqual([
-      "oauth-personal",
-      "oauth-business",
-      "gemini-api-key",
-      "agent-platform",
-    ]);
-    expect(fields.find((field) => field.key === "apiKey")?.control).toBe("password");
-  });
-
-  it("shows the auto-compaction threshold for Claude providers", () => {
+  it("lists the configurable fields for Claude providers", () => {
     const claude = DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("claudeAgent")];
     expect(claude).toBeDefined();
 
@@ -70,22 +46,21 @@ describe("ProviderSettingsForm helpers", () => {
       "shadowHomePath",
       "historyProjectPath",
       "expectedAccountEmail",
-      "autoCompactWindow",
       "launchArgs",
     ]);
   });
 
   it("preserves unknown config keys while omitting empty configurable fields", () => {
-    const opencode = DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("opencode")];
-    expect(opencode).toBeDefined();
+    const codex = DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("codex")];
+    expect(codex).toBeDefined();
 
-    const serverUrl = deriveProviderSettingsFields(opencode!).find(
-      (field) => field.key === "serverUrl",
+    const serverUrl = deriveProviderSettingsFields(codex!).find(
+      (field) => field.key === "homePath",
     );
     expect(serverUrl).toBeDefined();
 
     const next = nextProviderConfigWithFieldValue(
-      { forkOwned: 1, serverUrl: "http://127.0.0.1:4096" },
+      { forkOwned: 1, homePath: "/tmp/codex-home" },
       serverUrl!,
       "",
     );

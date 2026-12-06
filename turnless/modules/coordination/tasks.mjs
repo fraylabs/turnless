@@ -6,6 +6,7 @@ import { answerStepQuestion } from "./workflow-actions.mjs";
 import { linkedWorkflowHold } from "./workflow-steps.mjs";
 import { postProjectMessage } from "./project-post.mjs";
 import { assertTaskProjectsEnabled } from "./task-scope.mjs";
+import { TODO_NEXT_ACTION } from "./task-wake.mjs";
 import { isRosterAdministrator } from "./roster.mjs";
 import { normalizeHandoff } from "./handoff.mjs";
 import { decisionFromAnswer } from "./records.mjs";
@@ -1589,7 +1590,7 @@ export function createTodo(store, principal, input, approval = {}) {
         principal.projectId,
         principal.actor,
         JSON.stringify(question),
-        "Act on the user's answer, then dispose this task.",
+        TODO_NEXT_ACTION,
         derivedTaskSummary(input.title, "Review the user's request."),
         store.now(),
       );

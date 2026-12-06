@@ -7,6 +7,8 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
+import { agentRunWorkflow } from "./agentRunSeats.ts";
+
 export type McpCapability = "preview";
 
 export interface McpInvocationScope {
@@ -29,7 +31,8 @@ export const requireMcpCapability = Effect.fn("mcp.requireCapability")(function*
   capability: McpCapability,
 ) {
   const invocation = yield* McpInvocationContext;
-  if (!invocation.capabilities.has(capability)) {
+  // A workflow run never drives the preview browser: its tabs keep the seat's sign-ins.
+  if (!invocation.capabilities.has(capability) || agentRunWorkflow(invocation.agentRunThreadId) !== undefined) {
     return yield* new PreviewAutomationUnavailableError({
       capability,
       environmentId: invocation.environmentId,

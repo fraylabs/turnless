@@ -254,7 +254,6 @@ export async function uploadWith({ readySite, siteTab, inTab, debuggerApi, choos
   const { tab, entry } = await readySite(seat, site);
   checkCancelled();
   if (expectedTabId !== undefined && tab.id !== expectedTabId) throw new Error("target_changed");
-  if (entry.submitPending) throw new Error("submit_pending");
   const nonce = operationId ?? crypto.randomUUID();
   const prepared = await inTab(tab.id, prepareUploadAt, [x, y, nonce, files.length]);
   const needsChooser = prepared.reason === 'chooser_candidate' && chooserClick;

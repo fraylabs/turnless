@@ -13,8 +13,6 @@ export type ThreadActionMenuId =
   | "project-settings"
   | "team-add"
   | "team-remove"
-  | "project-scratch"
-  | "project-unscratch"
   | "skill-role"
   | "pin"
   | "unpin"
@@ -51,8 +49,6 @@ export interface ThreadActionMenuState {
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
   /** Whether the chat is on its project's team; absent where the team can't be read. */
   readonly onTeam?: boolean;
-  /** Whether the chat's project is scratch (its chats list as "No project"); absent hides the item. */
-  readonly projectScratch?: boolean;
   /** A plain chat picks its skill role from its own menu; absent hides the item. */
   readonly canPickRole?: boolean;
 }
@@ -148,17 +144,6 @@ export function buildThreadActionMenuItems(
     ...(!IS_TURNLESS_BUILD
       ? [{ id: "project-settings" as const, label: "Project settings", icon: "settings" }]
       : []),
-    ...(state.projectScratch === undefined
-      ? []
-      : [
-          state.projectScratch
-            ? {
-                id: "project-unscratch" as const,
-                label: "List chats under their project",
-                icon: "folder",
-              }
-            : { id: "project-scratch" as const, label: "List chats as No project", icon: "folder" },
-        ]),
     // Archive removes the thread from the sidebar while keeping its
     // conversation under Settings > Archived threads — distinct from Settle
     // (stays visible in the Settled shelf) and Delete (clears history for

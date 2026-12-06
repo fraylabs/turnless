@@ -69,10 +69,6 @@ export function rewriteLegacyPath(path: string): string {
       return `/issues/todo${tail}${joinQuery("")}`;
     case "outcomes":
       return `/issues/outcomes${tail}${joinQuery("")}`;
-    case "meetings":
-      return `/company/meetings${tail}${joinQuery("")}`;
-    case "meeting":
-      return `/company/meeting${tail}${joinQuery("")}`;
     case "board":
       return `/company/board${tail}${joinQuery("")}`;
     case "bookmarks":
@@ -136,7 +132,7 @@ export function pinnedRows(bookmarks: ReadonlyArray<Bookmark>): PinnedRow[] {
 
 export const PINNED_KIND_LABEL = { project: "Project", extension: "Vault screen" } as const;
 
-export type CompanyPageTarget = "Rules" | "Search" | "Meetings" | "Board" | "Skills" | "settings";
+export type CompanyPageTarget = "Rules" | "Search" | "Board" | "Skills" | "settings";
 
 export const COMPANY_PAGE_ROWS: ReadonlyArray<{
   readonly id: string;
@@ -144,50 +140,10 @@ export const COMPANY_PAGE_ROWS: ReadonlyArray<{
   readonly target: CompanyPageTarget;
 }> = [
   { id: "rules", title: "Rules the company follows", target: "Rules" },
-  { id: "meetings", title: "Meetings", target: "Meetings" },
   { id: "messages", title: "Messages", target: "Board" },
   { id: "skills", title: "Skills", target: "Skills" },
   { id: "settings", title: "Settings", target: "settings" },
 ];
-
-export interface MeetingsSummary {
-  readonly unread: number;
-  readonly total: number;
-  readonly running: ReadonlyArray<{
-    readonly id: string;
-    readonly projectId: string;
-    readonly title: string;
-  }>;
-}
-
-interface MeetingLike {
-  readonly id: string;
-  readonly project_id: string;
-  readonly title: string;
-  readonly state: "open" | "closed";
-  readonly unread?: boolean | number | undefined;
-}
-
-/** What the company page and the Chats tab need from the meeting list. */
-export function meetingsSummary(meetings: ReadonlyArray<MeetingLike>): MeetingsSummary {
-  const seen = new Set<string>();
-  const unique = meetings.filter((meeting) => {
-    const key = `${meeting.project_id}\u0000${meeting.id}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  return {
-    unread: unique.filter((meeting) => Boolean(meeting.unread)).length,
-    total: unique.length,
-    running: unique
-      .filter((meeting) => meeting.state === "open")
-      .map((meeting) => ({ id: meeting.id, projectId: meeting.project_id, title: meeting.title })),
-  };
-}
-
-/** The Meetings line's unread count (grey on the row), or empty when nothing is unread. */
-export const unreadBadge = (unread: number): string => (unread > 0 ? String(unread) : "");
 
 // ── Agents tab ───────────────────────────────────────────────────────────────────────────────
 

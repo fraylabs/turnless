@@ -13,7 +13,7 @@ const VIEWS = [
     start: "Where you are (from your Board record",
     end: "and decision.list.\n\n---\n\n",
   },
-  // A history-tree seat's view (turnless/historyTree.ts).
+  // An old history-tree view, still seen in old transcripts.
   {
     start: "Your long memory (your whole conversation",
     end: "history.view shows this view again.\n\n---\n\n",

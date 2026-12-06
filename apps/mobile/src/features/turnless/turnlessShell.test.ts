@@ -19,7 +19,6 @@ import {
   companyMenu,
   currentCompany,
   inboxTitle,
-  meetingsSummary,
   NO_PROJECT_LABEL,
   pinnedChatRows,
   pinnedRows,
@@ -27,7 +26,6 @@ import {
   sanitizeLastChat,
   STATUS_DOT_COLOR,
   TURNLESS_TABS,
-  unreadBadge,
 } from "./turnlessShell";
 
 const agent = (over: Record<string, unknown>): HumanAgent =>
@@ -325,21 +323,6 @@ describe("91-F Chats tab", () => {
       ["t-1", "Ideas for the spring menu", "Recipe app"],
     ]);
   });
-
-  it("shows a running meeting as a row and counts the unread ones", () => {
-    const summary = meetingsSummary([
-      { id: "m-1", project_id: "p-1", title: "Launch plan", state: "open", unread: true },
-      { id: "m-2", project_id: "p-1", title: "Last week", state: "closed", unread: false },
-      { id: "m-1", project_id: "p-1", title: "Launch plan", state: "open", unread: true },
-    ]);
-    expect(summary).toEqual({
-      unread: 1,
-      total: 2,
-      running: [{ id: "m-1", projectId: "p-1", title: "Launch plan" }],
-    });
-    expect(unreadBadge(0)).toBe("");
-    expect(unreadBadge(1)).toBe("1");
-  });
 });
 
 describe("91-G company page", () => {
@@ -376,10 +359,9 @@ describe("91-G company page", () => {
     expect(vault.params.params?.screen).toBe("ExtensionScreen");
   });
 
-  it("holds rules, meetings, messages, Skills and Settings under the search field", () => {
+  it("holds rules, messages, Skills and Settings under the search field", () => {
     expect(COMPANY_PAGE_ROWS.map((row) => [row.title, row.target])).toEqual([
       ["Rules the company follows", "Rules"],
-      ["Meetings", "Meetings"],
       ["Messages", "Board"],
       ["Skills", "Skills"],
       ["Settings", "settings"],
@@ -453,17 +435,7 @@ describe("91-I old links land on their new place", () => {
     });
   });
 
-  it("Meetings, a meeting and Messages land on the company's stack", () => {
-    expect(land("/meetings/env-1")).toEqual({
-      tab: "Company",
-      screen: "Meetings",
-      params: { environmentId: "env-1" },
-    });
-    expect(land("/meeting/env-1/p-1/m-1/Launch")).toEqual({
-      tab: "Company",
-      screen: "MeetingChat",
-      params: { environmentId: "env-1", projectId: "p-1", meetingId: "m-1", title: "Launch" },
-    });
+  it("Messages land on the company's stack", () => {
     expect(land("/board/env-1")).toEqual({
       tab: "Company",
       screen: "Board",
@@ -488,8 +460,6 @@ describe("91-I old links land on their new place", () => {
       "/team/env-1",
       "/todo/env-1",
       "/outcomes/env-1",
-      "/meetings/env-1",
-      "/meeting/env-1/p-1/m-1/Launch",
       "/board/env-1",
       "/bookmarks",
       "/extensions",

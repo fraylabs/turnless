@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { expandHomePath } from "../../pathExpansion.ts";
 import { SESSION_BACKUP_SUFFIX } from "./ClaudeSessionArtifacts.ts";
-import { claudeProjectKey } from "./ClaudeShadowHome.ts";
+import { claudeCwdKey } from "./ClaudeShadowHome.ts";
 
 /**
  * Lets a pooled Claude account continue a conversation another account started.
@@ -26,7 +26,7 @@ export async function bridgeClaudeTranscript(input: {
   readonly sessionId: string;
 }): Promise<"own" | "linked" | "missing"> {
   if (!/^[a-zA-Z0-9-]+$/.test(input.sessionId)) return "missing";
-  const key = claudeProjectKey(NodePath.resolve(input.cwd));
+  const key = claudeCwdKey(input.cwd);
   const own = resolveDir(input.configDir);
   const transcript = (dir: string) =>
     NodePath.join(dir, "projects", key, `${input.sessionId}.jsonl`);
@@ -69,7 +69,7 @@ export async function assertClaudeSessionRepairNotInterrupted(input: {
 }): Promise<void> {
   if (!/^[a-zA-Z0-9-]+$/.test(input.sessionId)) throw new Error("Invalid Claude session ID.");
   const own = resolveDir(input.configDir);
-  const key = claudeProjectKey(NodePath.resolve(input.cwd));
+  const key = claudeCwdKey(input.cwd);
   const sessionDir = NodePath.join(own, "projects", key, input.sessionId);
   const backup = `${sessionDir}${SESSION_BACKUP_SUFFIX}`;
   const saved = await NodeFSP.lstat(backup).catch((error: NodeJS.ErrnoException) => {

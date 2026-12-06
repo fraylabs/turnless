@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, TurnlessHumanEvent } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/unstable/reactivity";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { useThreadShells } from "../../state/entities";
 import { randomUUID } from "../../lib/utils";
@@ -14,9 +14,9 @@ import { HumanFeedProvider } from "./HumanFeed";
 import { InboxDockBadge, InboxNotifier } from "./InboxCount";
 import { createHumanScreenPorts, type HumanScreenPorts } from "./snapshotPorts";
 import { CompanyScopeProvider, useCompanyScope } from "./CompanyScope";
+import { companyForOpenChat } from "./companySelection";
 import { BrowserFeedProvider } from "./BrowserFeed";
 import { OwnerBrowserStrip } from "./BrowserOwnerControls";
-import { MeetingFeedProvider } from "./MeetingFeed";
 import { IS_TURNLESS_BUILD } from "../../branding";
 
 /**
@@ -98,25 +98,24 @@ function CompanySnapshotProviders(props: { environmentId: EnvironmentId; childre
   const company = useCompanyScope();
   const { pathname } = useLocation();
   const threads = useThreadShells();
-  const previousPath = useRef<string | null>(null);
   const routeThread = threads.find(
     (thread) =>
       thread.environmentId === props.environmentId &&
       pathname.endsWith(`/${encodeURIComponent(thread.id)}`),
   );
-  // A back/forward link to an agent also selects its company. A switcher click
-  // changes selection first, then navigates to Inbox; don't undo that selection.
+  // An open chat always shows under its own company: a link, back/forward, or a
+  // selection changed while the chat stays open all switch to the chat's company.
+  // The switcher leaves the chat before it selects, so this never undoes it.
+  const switchTo = companyForOpenChat(
+    company?.companies ?? [],
+    company?.current ?? null,
+    routeThread?.projectId,
+  );
+  const selectCompany = company?.select;
   useEffect(() => {
-    if (!company?.companies.length || previousPath.current === pathname) return;
-    if (!routeThread && pathname.startsWith(`/${encodeURIComponent(props.environmentId)}/`)) return;
-    if (routeThread) {
-      const owner = company.companies.find((c) => c.projectIds.includes(routeThread.projectId));
-      if (owner && owner.id !== company.current?.id) company.select(owner.id);
-    }
-    previousPath.current = pathname;
-  }, [pathname, routeThread, company, props.environmentId]);
-  const mismatch =
-    routeThread && company?.current && !company.current.projectIds.includes(routeThread.projectId);
+    if (switchTo && selectCompany) selectCompany(switchTo);
+  }, [switchTo, selectCompany]);
+  const mismatch = switchTo !== null;
   const companyId =
     company?.current?.id ?? (company?.loading || company?.error ? "unavailable" : undefined);
   // Feed reads and actions already reset by their scoped ports. Keep the child
@@ -126,7 +125,6 @@ function CompanySnapshotProviders(props: { environmentId: EnvironmentId; childre
       environmentId={props.environmentId}
       {...(companyId ? { companyId } : {})}
     >
-      <MeetingFeedProvider>
         {/* One light read of the open pages, for the globes on list rows and issue rows. */}
         <BrowserFeedProvider>
           <OwnerBrowserStrip />
@@ -141,7 +139,6 @@ function CompanySnapshotProviders(props: { environmentId: EnvironmentId; childre
             props.children
           )}
         </BrowserFeedProvider>
-      </MeetingFeedProvider>
     </EnvironmentSnapshotProviders>
   );
 }

@@ -101,11 +101,11 @@ it("shows computer_start's Mac-only refusal, never a lookalike", () => {
 
 it("shows API-key capture guards and the failed step, never other text", () => {
   for (const guard of ["This site-sign-in job already armed its one API-key capture.",
-    "API-key capture failed at clipboard_command_failed_exit_255; the value was not returned. Stop this machine without retrying.",
-    "API-key capture failed at vault_write; the value was not returned. Stop this machine without retrying."])
+    "API-key capture failed at clipboard_command_failed_exit_255; the value was not returned.",
+    "API-key capture failed at vault_write; the value was not returned."])
     expect(computerUseSafeGuardDetail(guard)).toBe(guard);
   expect(computerUseSafeGuardDetail(
-    "API-key capture failed at sk_live_abc DEF; the value was not returned. Stop this machine without retrying.")).toBeUndefined();
+    "API-key capture failed at sk_live_abc DEF; the value was not returned.")).toBeUndefined();
 });
 
 it("names missing private-input fields without rendering arguments or decoder details", () => {
@@ -122,21 +122,21 @@ it("names missing private-input fields without rendering arguments or decoder de
   expect(detail).not.toContain(payload.observedOrigin);
   expect(computerUseSafeGuardDetail("Take the required screenshot before another desktop action.")).toBeDefined();
   expect(computerUseSafeGuardDetail("provider returned secret-handle-must-not-leak")).toBeUndefined();
-  expect(computerUseSafeGuardDetail("Private input failed at window_display_unrecognized, Error; stop this machine without retrying.")).toBeDefined();
-  expect(computerUseSafeGuardDetail("Private input failed at window_profile_check_boat_no_output, Error; stop this machine without retrying.")).toBeDefined();
-  expect(computerUseSafeGuardDetail("Private input failed at provider_consume (actas_rejected), Error, ABC123; stop this machine without retrying.")).toBeUndefined();
+  expect(computerUseSafeGuardDetail("Private input failed at window_display_unrecognized, Error.")).toBeDefined();
+  expect(computerUseSafeGuardDetail("Private input failed at window_profile_check_boat_no_output, Error.")).toBeDefined();
+  expect(computerUseSafeGuardDetail("Private input failed at provider_consume (actas_rejected), Error, ABC123.")).toBeUndefined();
   // Safe codes and the missing-grant hint reach the caller instead of a bare failure class.
-  const missingGrant = "Private input failed at provider_consume (host_vault_rejected), Error, host_grant; this seat has no ActAs vault grant for this site's login path, ask the ActAs custody owner to add it; stop this machine without retrying.";
+  const missingGrant = "Private input failed at provider_consume (host_vault_rejected), Error, host_grant; this seat has no ActAs vault grant for this site's login path, ask the ActAs custody owner to add it.";
   expect(computerUseSafeGuardDetail(missingGrant)).toBe(missingGrant);
-  const missingItem = "Private input failed at provider_consume (host_vault_rejected), Error, not_found; no login item at this site's vault path, ask the ActAs custody owner to create it; stop this machine without retrying.";
+  const missingItem = "Private input failed at provider_consume (host_vault_rejected), Error, not_found; no login item at this site's vault path, ask the ActAs custody owner to create it.";
   expect(computerUseSafeGuardDetail(missingItem)).toBe(missingItem);
-  const missingField = "Private input failed at provider_consume (host_vault_rejected), Error, field_missing; the login item has no password; stop this machine without retrying.";
+  const missingField = "Private input failed at provider_consume (host_vault_rejected), Error, field_missing; the login item has no password.";
   expect(computerUseSafeGuardDetail(missingField)).toBe(missingField);
-  expect(computerUseSafeGuardDetail("Private input failed at provider_consume (host_vault_rejected), Error, not_found; no login item at /private/secret, ask the ActAs custody owner to create it; stop this machine without retrying.")).toBeUndefined();
-  expect(computerUseSafeGuardDetail("Private input failed at provider_consume (upstream_unavailable), TypeError, ECONNRESET; stop this machine without retrying.")).toBeDefined();
-  expect(computerUseSafeGuardDetail("Private input failed at provider_consume (actas_rejected), Error, HTTP_403; inbox scanned=3, fresh=1, sender=match, subject=no-match, freshness=match; stop this machine without retrying.")).toBeDefined();
-  expect(computerUseSafeGuardDetail("Private input failed at provider_consume (actas_rejected), Error; inbox query diagnostics unavailable; stop this machine without retrying.")).toBeDefined();
-  expect(computerUseSafeGuardDetail("Private input failed at provider_consume, Error, HTTP_403; inbox scanned=3, fresh=1, sender=hunter2; stop this machine without retrying.")).toBeUndefined();
+  expect(computerUseSafeGuardDetail("Private input failed at provider_consume (host_vault_rejected), Error, not_found; no login item at /private/secret, ask the ActAs custody owner to create it.")).toBeUndefined();
+  expect(computerUseSafeGuardDetail("Private input failed at provider_consume (upstream_unavailable), TypeError, ECONNRESET.")).toBeDefined();
+  expect(computerUseSafeGuardDetail("Private input failed at provider_consume (actas_rejected), Error, HTTP_403; inbox scanned=3, fresh=1, sender=match, subject=no-match, freshness=match.")).toBeDefined();
+  expect(computerUseSafeGuardDetail("Private input failed at provider_consume (actas_rejected), Error; inbox query diagnostics unavailable.")).toBeDefined();
+  expect(computerUseSafeGuardDetail("Private input failed at provider_consume, Error, HTTP_403; inbox scanned=3, fresh=1, sender=hunter2.")).toBeUndefined();
   // A repeat request for the same kind tells the caller to use the handle it already holds.
   expect(computerUseSafeGuardDetail("This machine already issued a handle for that credential kind; type the handle you hold with computer_secret_type. A new machine gets a new one.")).toBeDefined();
 });
@@ -202,5 +202,5 @@ it("refuses computer_chrome_window_open before reaching Chrome while it is turne
   const failure = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
   expect(failure).toBeInstanceOf(ComputerChromePrivateInputError);
   expect(computerChromePrivateInputFailure(failure as ComputerChromePrivateInputError)?.detail).toBe(
-    "Private Chrome input was refused by the host (reason: host_grant; detail: chrome_window_open_disabled). computer_chrome_window_open is turned off until its fix is proven on a real call, because it opened a new Chrome window instead of a tab. Nothing was opened. Do not retry it: use a tab already open in the agent profile window, or ask an administrator to move the site to the Turnless browser.");
+    "Private Chrome input was refused by the host (reason: host_grant; detail: chrome_window_open_disabled). computer_chrome_window_open is turned off until its fix is proven on a real call, because it opened a new Chrome window instead of a tab. Nothing was opened. Use a tab already open in the agent profile window, or ask an administrator to move the site to the Turnless browser.");
 });

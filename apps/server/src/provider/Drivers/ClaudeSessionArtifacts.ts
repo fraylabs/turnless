@@ -4,7 +4,7 @@ import { createReadStream, constants } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { expandHomePath } from "../../pathExpansion.ts";
-import { claudeProjectKey } from "./ClaudeShadowHome.ts";
+import { claudeCwdKey } from "./ClaudeShadowHome.ts";
 
 export type ClaudeRepairStage = "backup-recover" | "resolve-link" | "match-sources" | "stage" | "publish";
 export type ClaudeRepairErrno = "ENOENT" | "EACCES" | "EPERM" | "EEXIST" | "ENOTDIR" | "ELOOP" | "EXDEV" | "OTHER";
@@ -34,7 +34,7 @@ async function resolveLink(input: {
 }, suffix: "" | typeof SESSION_BACKUP_SUFFIX): Promise<{ readonly destination: string; readonly expectedTarget: string } | undefined> {
   if (!/^[a-zA-Z0-9-]+$/.test(input.sessionId))
     throw new Error("Invalid Claude session ID.");
-  const key = claudeProjectKey(path.resolve(input.cwd));
+  const key = claudeCwdKey(input.cwd);
   const project = (dir: string) =>
     path.join(path.resolve(expandHomePath(dir)), "projects", key);
   const ownProject = project(input.configDir);
@@ -85,7 +85,7 @@ async function matchingSessionDirectories(input: {
   readonly sessionId: string;
 }): Promise<string[]> {
   if (!/^[a-zA-Z0-9-]+$/.test(input.sessionId)) throw new Error("Invalid Claude session ID.");
-  const key = claudeProjectKey(path.resolve(input.cwd));
+  const key = claudeCwdKey(input.cwd);
   const project = (dir: string) => path.join(path.resolve(expandHomePath(dir)), "projects", key);
   const ownProject = project(input.configDir);
   if ((await fs.realpath(ownProject)) !== ownProject) return [];
@@ -332,7 +332,7 @@ export async function repairClaudeSessionsAtStartup(input: {
     const candidates: Array<{ configDir: string; cwd: string; sessionId: string }> = [];
     for (const configDir of new Set(input.configDirs)) {
       for (const cwd of new Set(input.workspaces)) {
-        const dir = path.join(path.resolve(expandHomePath(configDir)), "projects", claudeProjectKey(path.resolve(cwd)));
+        const dir = path.join(path.resolve(expandHomePath(configDir)), "projects", claudeCwdKey(cwd));
         let entries;
         try {
           if ((await fs.realpath(dir)) !== dir) continue;

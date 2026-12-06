@@ -322,7 +322,7 @@ describe.skipIf(!mayRunBrowserFixture(process.platform, process.env.T3_BOAT_BROW
     try {
       await manager.open("company-a", SITE);
       const error = await manager.page("company-a", "click", {seat:"seat-one",site:"stripe"}).catch(error => error);
-      expect(toolError(error)).toMatchObject({code:"target_geometry_invalid",message:`The target's geometry is invalid. Inspect the page before any further action. (${detail})`});
+      expect(toolError(error)).toMatchObject({code:"target_geometry_invalid",message:`The target's geometry is invalid. (${detail})`});
     } finally { await manager.shutdown(); }
   });
 

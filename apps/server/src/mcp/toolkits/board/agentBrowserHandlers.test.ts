@@ -37,7 +37,7 @@ describe("vault refusals", () => {
     registerComputerUseSecretProvider(undefined);
     try {
       const result = await Effect.runPromise(agentBrowserHandlers.browser_secret_create({ site: "example", kind: "code" }).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, invocation), Effect.provideService(ServerConfig, { stateDir } as never), Effect.provideService(ProjectionSnapshotQuery, { getShellSnapshot: () => Effect.succeed({ threads: [{ id: invocation.threadId, projectId: "project", title: "Seat" }] }) } as never), Effect.flip));
-      expect(result).toMatchObject({ code: "code_unavailable", message: expect.stringContaining("no email should be requested") });
+      expect(result).toMatchObject({ code: "code_unavailable", message: expect.stringContaining("no email was requested") });
     } finally { fs.rmSync(stateDir, { recursive: true, force: true }); }
   });
   it.each([["CODE_MESSAGE_HELD", "mail_code_unavailable"], [undefined, "connection_not_granted"]] as const)("preserves mail-code refusal through the handler", async (providerCode, category) => {
@@ -60,7 +60,7 @@ describe("vault refusals", () => {
   });
   it("shows safe geometry details in the browser refusal", () => {
     const detail = "size_zero dx=2 dy=5 width=0 height=20";
-    expect(toolError(new AgentBrowserError("target_geometry_invalid", "target_geometry_invalid", detail))).toMatchObject({code:"target_geometry_invalid",message:`The target's geometry is invalid. Inspect the page before any further action. (${detail})`});
+    expect(toolError(new AgentBrowserError("target_geometry_invalid", "target_geometry_invalid", detail))).toMatchObject({code:"target_geometry_invalid",message:`The target's geometry is invalid. (${detail})`});
   });
   it("describes when enrollment screenshot masking ends", () => {
     const source = fs.readFileSync(new URL("./agentBrowserTool.ts", import.meta.url), "utf8");
@@ -78,7 +78,7 @@ describe("vault refusals", () => {
   });
   it("reports uncertain partial typing without suggesting an automatic retry", () => {
     expect(toolError(new AgentBrowserError("typing_may_have_landed", "typing_may_have_landed")))
-      .toMatchObject({ code: "typing_may_have_landed", message: "Some text may have been typed; inspect the field before doing anything else." });
+      .toMatchObject({ code: "typing_may_have_landed", message: "Some text may have been typed." });
   });
   it("names the vault refusal code", () => {
     expect(toolError(new SeatVaultError("vault_host_grant")).message).toContain(
@@ -108,7 +108,7 @@ describe("trusted click refusals", () => {
     } finally { fs.rmSync(stateDir, {recursive:true, force:true}); }
   });
   it.each([
-    ["target_changed", "The target changed. Inspect the page before any further action."],
+    ["target_changed", "The target changed."],
     ["debugger_busy", "The browser could not attach for this step. Try it again."],
     ["click_may_have_landed", "The click may have landed. Take a screenshot to see whether it did before clicking again."],
   ])("preserves the guidance for %s", (code, message) => {
@@ -223,10 +223,9 @@ describe("browser timeouts", () => {
   });
   it.each([
     ["file_input_unresolved", "No uniquely associated file input was found at that point."],
-    ["file_chooser_not_opened", "The button did not open one file chooser. Inspect the page before continuing."],
-    ["chooser_input_unsupported", "The chooser could not be matched to an input in the main document. The click may have changed the page; inspect it before continuing."],
-    ["upload_tab_closed", "The upload's browser tab was closed after an interrupted or uncertain chooser action. Inspect before retrying."],
-    ["submit_pending", "One submit at a time: take a screenshot to see the last one first."],
+    ["file_chooser_not_opened", "The button did not open one file chooser."],
+    ["chooser_input_unsupported", "The chooser could not be matched to an input in the main document. The click may have changed the page."],
+    ["upload_tab_closed", "The upload's browser tab was closed after an interrupted or uncertain chooser action."],
   ])("cleans a snapshot on definite %s refusal", async (code, message) => {
     const state = fs.mkdtempSync(path.join(os.tmpdir(), "upload-state-"));
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "upload-refusal-"));
@@ -284,7 +283,7 @@ describe("browser timeouts", () => {
         Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
         Effect.provideService(ServerConfig, {stateDir:root} as never),
         Effect.provideService(ProjectionSnapshotQuery, {getShellSnapshot: () => Effect.succeed({threads:[{id:invocation.threadId, projectId:"project", title:"Seat"}], projects:[{id:"project", workspaceRoot:root}]})} as never), Effect.flip));
-      expect(response).toMatchObject({code:"upload_may_have_landed", message:"The upload may have landed; inspect the page before doing anything else."});
+      expect(response).toMatchObject({code:"upload_may_have_landed", message:"The upload may have landed."});
       expect(response.message).not.toContain(root);
     } finally { fs.rmSync(root, {recursive:true, force:true}); fs.rmSync(state, {recursive:true, force:true}); }
   });

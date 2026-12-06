@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import {
   assertTurnlessBuildIdentity,
   devOpenMcpIncluded,
+  internalToolsIncluded,
   subscriptionPoolingIncluded,
   turnlessDefinesForBrand,
   turnlessBuildStampPlugin,
@@ -31,10 +32,22 @@ it("open MCP requires an explicit build opt-in and is disabled for QA", () => {
     {
       __TURNLESS_SUBSCRIPTION_POOLING__: "true",
       __TURNLESS_DEV_OPEN_MCP__: "true",
+      __TURNLESS_INTERNAL_TOOLS__: "true",
       __TURNLESS_GOOGLE_DESKTOP_CLIENT__: '""',
     },
   );
   assert.equal(turnlessDefinesForBrand({}, true).__TURNLESS_DEV_OPEN_MCP__, "false");
+});
+
+it("internal tools stay in our builds and are off in the public profile and QA", () => {
+  assert.equal(internalToolsIncluded({}), true);
+  assert.equal(internalToolsIncluded({ internalTools: true }), true);
+  assert.equal(internalToolsIncluded({ internalTools: false }), false);
+  assert.equal(internalToolsIncluded({}, true), false);
+  const root = path.resolve(import.meta.dirname, "../..");
+  const publicBrand = readTurnlessBrand(path.join(root, "turnless/brands/public.json"));
+  assert.equal(internalToolsIncluded(publicBrand), false);
+  assert.equal(turnlessDefinesForBrand(publicBrand).__TURNLESS_INTERNAL_TOOLS__, "false");
 });
 
 it("public compiler output drops the setting and refuses subscription failover while API keys pool", async () => {
@@ -77,6 +90,7 @@ it("public compiler output drops the setting and refuses subscription failover w
       assertTurnlessBuildIdentity(String(stamp.source), {
         subscriptionPoolingIncluded: included,
         devOpenMcp: false,
+        internalTools: true,
       });
       const code = outputs
         .filter((o) => o.type === "chunk")
@@ -147,8 +161,8 @@ it("public compiler output drops the setting and refuses subscription failover w
 }, 60_000);
 
 it("packaging rejects missing or mismatched compiled feature stamps", () => {
-  const off = { subscriptionPoolingIncluded: false, devOpenMcp: false };
-  const on = { subscriptionPoolingIncluded: true, devOpenMcp: true };
+  const off = { subscriptionPoolingIncluded: false, devOpenMcp: false, internalTools: false };
+  const on = { subscriptionPoolingIncluded: true, devOpenMcp: true, internalTools: true };
   assertTurnlessBuildIdentity(JSON.stringify(off), off);
   assertTurnlessBuildIdentity(JSON.stringify(on), on);
   assert.throws(() => assertTurnlessBuildIdentity("{}", off));

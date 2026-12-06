@@ -17,8 +17,6 @@ describe("subagentBoardRefusal", () => {
     for (const command of [
       "message",
       "announce",
-      "meeting.start",
-      "meeting.say",
       "todo.create",
       "task.answer",
       "task.dispose",

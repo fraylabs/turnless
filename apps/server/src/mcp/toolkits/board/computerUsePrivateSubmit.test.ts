@@ -137,7 +137,7 @@ it("records a fixed sanitized category when private handle creation fails", asyn
   expect(JSON.stringify(receipt)).not.toContain("private secret");
 });
 it("retains a named mail miss in the private-input refusal", () => {
-  const detail = "Private input failed at provider_consume (mail_code_unavailable), ComputerUseSecretProviderFailure, CODE_MESSAGE_HELD; stop this machine without retrying.";
+  const detail = "Private input failed at provider_consume (mail_code_unavailable), ComputerUseSecretProviderFailure, CODE_MESSAGE_HELD.";
   expect(computerUseSafeGuardDetail(detail)).toBe(detail);
 });
 it("refuses a mistyped handle with a retryable message and keeps the real handle usable", async () => {
@@ -187,7 +187,7 @@ it("names the ungranted mail connection when a code handle is refused", async ()
   await Effect.runPromise(computerUse.secretSubmit(invocation));
   await Effect.runPromise(computerUse.screenshot(invocation));
   const error = await reason(computerUse.secretCreate(invocation, { kind: "code", observedOrigin: "https://portal.example.invalid" }));
-  expect(error?.detail).toBe("Private handle creation failed (provider_handle_create, connection_not_granted): this seat has no ActAs grant for the connection refused-links; ask the ActAs custody owner to approve it. Stop this machine without retrying.");
+  expect(error?.detail).toBe("Private handle creation failed (provider_handle_create, connection_not_granted): this seat has no ActAs grant for the connection refused-links; ask the ActAs custody owner to approve it.");
   expect(computerUseSafeGuardDetail(error?.detail)).toBe(error?.detail);
 });
 it("classifies failed code-handle creation and marks the inbox lookup as not started", async () => {
@@ -206,8 +206,8 @@ it("classifies failed code-handle creation and marks the inbox lookup as not sta
   expect(errorText).toContain("provider_handle_create, unknown, Error");
   expect(errorText).toContain("inbox query not started");
   expect(errorText).not.toContain("synthetic-token-must-not-escape");
-  expect(computerUseSafeGuardDetail("Private handle creation failed (provider_handle_create, unknown, Error; inbox query not started). Stop this machine without retrying.")).toBeDefined();
-  expect(computerUseSafeGuardDetail("Private handle creation failed (provider_handle_create, unknown, Bearer x; inbox query not started). Stop this machine without retrying.")).toBeUndefined();
+  expect(computerUseSafeGuardDetail("Private handle creation failed (provider_handle_create, unknown, Error; inbox query not started).")).toBeDefined();
+  expect(computerUseSafeGuardDetail("Private handle creation failed (provider_handle_create, unknown, Bearer x; inbox query not started).")).toBeUndefined();
   const files = fs.readdirSync(root, { recursive: true }).filter((file): file is string => typeof file === "string" && file.endsWith("session.json"));
   const receiptText = fs.readFileSync(path.join(root, files[0]!), "utf8");
   const receipt = JSON.parse(receiptText);

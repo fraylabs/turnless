@@ -6,6 +6,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as NodeChildProcess from "node:child_process";
 import * as Crypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -40,10 +41,17 @@ import {
   AGENT_RUN_PREFIX,
   clearAgentRunSeat,
   folderHashes,
+  markScriptRun,
   runFolderManifest,
+  SCRIPT_STEP,
   setAgentRunHolds,
   setAgentRunSeat,
+  setAgentRunWorkflow,
+  runWorkflowOf,
   type RunHolds,
+  WORKFLOW_BRIEF_FILE,
+  WORKFLOW_RUN_ITEM,
+  workflowRunBrief,
 } from "../../agentRunSeats.ts";
 import { projectAccounts } from "./agentLifecycle.ts";
 import { chatMayStartAgent } from "../../../board/ConversationKind.ts";
@@ -75,6 +83,7 @@ import {
   skillWriteBack,
 } from "../../../../../../turnless/modules/coordination/skills.mjs";
 import { workflowBrief } from "../../../../../../turnless/modules/coordination/workflow-steps.mjs";
+import { isRosterAdministrator } from "../../../../../../turnless/modules/coordination/roster.mjs";
 import { skillRepo } from "./skills.ts";
 
 /** A run that hasn't ended by then is stopped and its character told (unless it stays). */
@@ -154,6 +163,12 @@ const makeRunFolder = (root: string, folder: string, files: ReadonlyArray<string
   return folderHashes(folder);
 };
 
+/**
+ * Copies made here from the skills repo. A settings copy can carry the same source, version and commit
+ * while its text was edited, so only these count as a saved version for a workflow's step check.
+ */
+const repoCopies = new WeakSet<SkillCopy>();
+
 /** A versioned skill at one version, as the library copy a run is handed. */
 const copyOf = (
   id: string,
@@ -161,7 +176,7 @@ const copyOf = (
 ): SkillCopy | string => {
   const main = handed.files.find((file) => file.path === SKILL_FILE);
   if (!main) return `Skill ${handed.name} v${handed.version} has no ${SKILL_FILE}.`;
-  return {
+  const copy: SkillCopy = {
     id,
     name: handed.name,
     source: "skills repo",
@@ -174,6 +189,8 @@ const copyOf = (
     })),
     version: { skill: handed.name, number: handed.version, commit: handed.commit },
   };
+  repoCopies.add(copy);
+  return copy;
 };
 
 const parseModel = (named: string): Model | string => {
@@ -272,6 +289,239 @@ const stagedInput = (request: Omit<AgentRunFollowUp, "from" | "owner" | "project
   ...(request.budget === undefined ? {} : { budget: request.budget }),
 });
 
+/** A script step's path: relative, inside the project folder, no spaces or commas. */
+export const scriptPathOk = (path: string) =>
+  path.length > 0 &&
+  !NodePath.isAbsolute(path) &&
+  !/[\s,]/.test(path) &&
+  !path.split(/[\\/]/).includes("..");
+
+/** The script the stage a start would run names, when it is a script step. */
+const scriptStage = (start: ChainStart) => {
+  const chain = start.chain;
+  return chain?.role === "make" ? chain.staged?.makers[chain.staged.index]?.script : undefined;
+};
+
+type ScriptOutcome = { readonly code: number | null; readonly out: string; readonly err: string; readonly error?: string };
+
+const runScript = (file: string, args: readonly string[], cwd: string) =>
+  Effect.callback<ScriptOutcome>((resume) => {
+    let out = "";
+    let err = "";
+    let settled = false;
+    const settle = (outcome: ScriptOutcome) => {
+      if (settled) return;
+      settled = true;
+      resume(Effect.succeed(outcome));
+    };
+    const child = NodeChildProcess.spawn(file, [...args], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (out += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (err += chunk));
+    child.on("error", (cause) => settle({ code: null, out, err, error: cause.message }));
+    child.on("close", (code) => settle({ code, out, err }));
+  });
+
+/**
+ * A script step: recorded as a staying run like any stage, but the server runs the
+ * file in the project folder with the run folder and item number as arguments.
+ * Exit 0 hands its output to the next step; any other exit stops the staged work.
+ */
+/**
+ * A workflow's run carries the workflow's own ActAs access, and its script steps run its scripts, so only
+ * the owner of its wf- skill (whoever applied the folder) or a roster administrator may start either.
+ */
+const workflowStartGate = Effect.fn("Turnless.workflowStartGate")(function* (
+  scope: ProjectBoardScope,
+  workflow: string | undefined,
+  steps: ReadonlyArray<WorkflowStep> = [],
+) {
+  if (workflow === undefined) return undefined;
+  const board = yield* ProjectBoardService;
+  // When the workflow's skill was made: with its name, that is the workflow's ActAs seat.
+  const gate = yield* board.roster(scope, (store, principal) => {
+    const row = skillNamed(store, workflow) as { owner?: string; owner_seat?: string | null; created_at?: unknown } | null;
+    if (
+      row === null || typeof row.created_at !== "string" ||
+      !(row.owner === principal.actor || row.owner_seat === scope.invokingThreadId || isRosterAdministrator(principal))
+    )
+      return { createdAt: undefined, refused: undefined };
+    const refused = steps.find((step) => !stepMadeForWorkflow(store, principal, row, step));
+    return { createdAt: row.created_at, refused: refused === undefined ? undefined : stepLabel(refused) };
+  }, undefined, { readOnly: true }).pipe(Effect.mapError(runFailure));
+  if (gate.createdAt === undefined)
+    return yield* fail(`Only the owner of ${workflow} or an administrator can start its runs; they carry its access.`);
+  if (gate.refused !== undefined)
+    return yield* fail(
+      `${workflow} can't run ${gate.refused}: a workflow's runs carry its access, so every skill it runs (the workflow itself, its steps, their reviews and releases) must be at a saved version made by the workflow's owner or an administrator. Have one of them make a new version of that skill.`,
+    );
+  return gate.createdAt;
+});
+
+/**
+ * A skill a workflow's run is handed: the exact saved version (with its commit) a run resolved, or, when a
+ * list starts, the current version of a review or release that will run later. No version means a library
+ * copy whose maker is unknown, so it is refused.
+ */
+export type WorkflowStep =
+  | { readonly name: string; readonly version: number | undefined; readonly commit?: string }
+  | { readonly name: string; readonly current: true };
+
+/** The version a run is handed; only a copy just read from the skills repo counts, never a settings copy. */
+export const ranStep = (copy: SkillCopy): WorkflowStep => ({
+  name: copy.name,
+  version: repoCopies.has(copy) ? copy.version?.number : undefined,
+  ...(copy.version?.commit === undefined ? {} : { commit: copy.version.commit }),
+});
+
+const stepLabel = (step: WorkflowStep) =>
+  "current" in step || step.version === undefined ? `skill ${step.name}` : `skill ${step.name} version ${step.version}`;
+
+/**
+ * Whoever makes a skill version decides what a workflow's run is told, so the version run must be made by the
+ * workflow's owner (as its actor or seat) or by a seat that is now a roster administrator.
+ */
+export const stepMadeForWorkflow = (
+  store: Parameters<typeof skillNamed>[0],
+  principal: { readonly rosterAdministrators?: ReadonlyArray<string> | ReadonlySet<string> | null },
+  workflow: { readonly owner?: string; readonly owner_seat?: string | null },
+  step: WorkflowStep,
+): boolean => {
+  let version: number | undefined;
+  let commit: string | undefined;
+  if ("current" in step) {
+    const row = skillNamed(store, step.name) as { name?: unknown; version?: unknown } | null;
+    if (row === null || typeof row.name !== "string" || typeof row.version !== "number") return false;
+    version = row.version;
+    step = { name: row.name, version };
+  } else {
+    version = step.version;
+    commit = step.commit;
+  }
+  if (version === undefined) return false;
+  const made = store.db
+    .prepare("SELECT actor, commit_sha FROM turnless_skill_versions WHERE skill=? AND version=?")
+    .get(step.name, version) as { actor?: unknown; commit_sha?: unknown } | undefined;
+  // The content run must be that saved version, not a library copy that only carries its number.
+  if (made === undefined || (commit !== undefined && made.commit_sha !== commit)) return false;
+  const maker = made.actor;
+  if (typeof maker !== "string" || !maker) return false;
+  const admins = new Set(principal.rosterAdministrators ?? []);
+  const owners = new Set([workflow.owner, workflow.owner_seat].filter((id): id is string => typeof id === "string" && id.length > 0));
+  if (owners.has(maker) || admins.has(maker)) return true;
+  const seats = store.db
+    .prepare("SELECT native_thread_id FROM turnless_task_members WHERE actor=?")
+    .all(maker) as ReadonlyArray<{ native_thread_id?: unknown }>;
+  return seats.some((seat) => typeof seat.native_thread_id === "string" && (admins.has(seat.native_thread_id) || owners.has(seat.native_thread_id)));
+};
+
+const workflowScriptRefusal = (workflow: string) =>
+  `${workflow} can't run script steps: a script is a file anyone who can change the project folder can edit, and a workflow's runs carry its access. Make the step a skill.`;
+
+const startScriptStep = Effect.fn("Turnless.startScriptStep")(function* (
+  scope: ProjectBoardScope,
+  input: Request,
+  start: ChainStart,
+  restartFrom?: string,
+) {
+  const workflow = runWorkflowOf("", start.chain);
+  if (workflow !== undefined) return yield* fail(workflowScriptRefusal(workflow));
+  const base = start.chain!;
+  const staged = base.staged!;
+  const script = staged.makers[staged.index]!.script!;
+  const query = yield* ProjectionSnapshotQuery;
+  const project = Option.getOrUndefined(
+    yield* query.getProjectShellById(scope.projectId).pipe(Effect.orElseSucceed(() => Option.none())),
+  );
+  const root = project?.workspaceRoot;
+  if (!root) return yield* fail("This project has no folder, so its script steps can't run.");
+  const file = NodePath.join(root, script);
+  if (!NodeFS.existsSync(file)) return yield* fail(`Script ${script} is missing from the project folder.`);
+  const runFolder = /^Run folder: (\S+)/m.exec(input.brief)?.[1] ?? "";
+  if (runFolder)
+    yield* Effect.try({
+      try: () => NodeFS.mkdirSync(NodePath.resolve(root, runFolder), { recursive: true }),
+      catch: () => fail(`The run folder ${runFolder} could not be made.`),
+    });
+  const chain: AgentRunChain = { ...base, staged: { ...staged, input: input.brief } };
+  const runId = ThreadId.make(`${AGENT_RUN_PREFIX}${Crypto.randomUUID()}`);
+  const now = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+  const board = yield* ProjectBoardService;
+  // Marked before it is recorded, so no sweep in between takes it for one a restart cut off.
+  markScriptRun(runId, true);
+  const item = yield* board
+    .roster(scope, (store, principal) => {
+      const item = resolveWorkItem(
+        store,
+        principal,
+        { issue: input.issue },
+        start.followUpFrom === undefined && restartFrom === undefined,
+        start.followUpFrom,
+      );
+      recordAgentRun(store, {
+        runId,
+        projectId: scope.projectId,
+        owner: scope.invokingThreadId,
+        skillId: `${SCRIPT_STEP}${script}`,
+        skillName: `script ${script}`,
+        startedAt: now,
+        deadlineAt: AGENT_RUN_NO_DEADLINE,
+        issue: item?.issue ?? null,
+        handed: input.brief,
+        stays: true,
+        chain,
+        ...(restartFrom === undefined ? {} : { restartFrom }),
+      });
+      linkWork(store, principal, item, "run", runId);
+      return item;
+    })
+    .pipe(
+      Effect.mapError(runFailure),
+      Effect.tapError(() => Effect.sync(() => markScriptRun(runId, false))),
+    );
+  const issue = item?.issue ?? input.issue ?? null;
+  yield* runScript(file, [runFolder, issue === null ? "" : String(issue)], root).pipe(
+    Effect.flatMap((outcome) =>
+      board.roster(scope, (store) => {
+        if (outcome.code === 0) {
+          const output = outcome.out.trim() || "(no output)";
+          doneAgentRun(store, runId, { output, guessed: [] });
+          return endAgentRun(store, { runId, finished: true, text: output, result: output });
+        }
+        const tail = [outcome.out.trim(), outcome.err.trim()]
+          .filter(Boolean)
+          .join("\n")
+          .split("\n")
+          .slice(-20)
+          .join("\n");
+        const why = outcome.error
+          ? `its script ${script} could not start: ${outcome.error}`
+          : `its script ${script} exited with code ${String(outcome.code)}`;
+        return endAgentRun(store, {
+          runId,
+          finished: false,
+          text: tail ? `${why}. Its last lines:\n${tail}` : `${why}.`,
+        });
+      }),
+    ),
+    Effect.ensuring(Effect.sync(() => markScriptRun(runId, false))),
+    Effect.ignoreCause({ log: true }),
+    Effect.forkDetach,
+  );
+  // The same shape as an agent run's start; a script has no model, version or folder of its own.
+  const none: { readonly version?: number; readonly commit?: string; readonly workdir?: string } = {};
+  return {
+    ...none,
+    runId,
+    skill: `script ${script}`,
+    model: "script",
+    stays: true,
+    issue,
+    role: chain.role,
+    list: { skill: staged.skill, version: staged.version },
+    stage: stageLabel(chain),
+  };
+});
+
 const makeStagedPlan = Effect.fn("Turnless.makeStagedPlan")(function* (
   scope: ProjectBoardScope,
   input: Request,
@@ -283,6 +533,14 @@ const makeStagedPlan = Effect.fn("Turnless.makeStagedPlan")(function* (
   const stages: StagedMaker[] = [];
   let number = 1;
   for (const name of makers) {
+    if (name.startsWith(SCRIPT_STEP)) {
+      const script = name.slice(SCRIPT_STEP.length);
+      if (!scriptPathOk(script))
+        return yield* fail(`Script step ${script} must be a path inside the project folder, like scripts/post.sh.`);
+      stages.push({ skill: name, name: `script ${script}`, script, hash: "", number });
+      number += 1;
+      continue;
+    }
     const maker = yield* resolveRunSkill(scope, { skill: name }, copies);
     if (skillMakers(maker.instructions) !== null)
       return yield* fail(`Maker ${maker.name} lists its own makers. List making skills directly.`);
@@ -352,22 +610,55 @@ export const startAgentRun = Effect.fn("Turnless.startAgentRun")(function* (
     }).pipe(Effect.mapError(runFailure));
     input = stagedInput(resumed);
     start = startFields(resumed);
+    if (scriptStage(start)) return yield* startScriptStep(scope, input, start, restartFrom);
     copy = yield* resolveRunSkill(scope, input, copies);
   } else {
+    if (scriptStage(start)) return yield* startScriptStep(scope, input, start);
     copy = yield* resolveRunSkill(scope, input, copies);
     if (!start.chain) {
       const list = skillMakers(copy.instructions);
       if (typeof list === "string") return yield* fail(list);
+      // Checked before its list is recorded on the item, so a refused start leaves nothing behind.
+      const workflow = runWorkflowOf(copy.name, null);
+      if (workflow !== undefined && !list)
+        return yield* fail(`${workflow} lists no steps (makers), so it can't run. Apply the workflow with its steps.`);
+      yield* workflowStartGate(scope, workflow, workflow === undefined ? [] : [ranStep(copy)]);
+      // A workflow's run is handed its pinned brief; the starter's words only as marked input.
+      const pinned = workflow === undefined || copy.version === undefined
+        ? undefined
+        : copy.files?.find((file) => file.path === WORKFLOW_BRIEF_FILE);
+      if (pinned !== undefined && copy.version !== undefined)
+        input = {
+          ...input,
+          brief: workflowRunBrief(Buffer.from(pinned.base64, "base64").toString("utf8"), input.brief, {
+            day: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)).slice(0, 10),
+            skill: copy.version.skill,
+            version: copy.version.number,
+          }),
+        };
       if (list) {
         if (input.issue === undefined)
           return yield* fail("A skill that lists makers needs an issue: pass issue.");
-        const staged = yield* makeStagedPlan(scope, input, copy, list.makers, copies);
+        const plan = yield* makeStagedPlan(scope, input, copy, list.makers, copies);
+        // Every step's maker is checked before the list is recorded; reviews and releases as they start.
+        if (workflow !== undefined && plan.makers.some((stage) => stage.script !== undefined))
+          return yield* fail(workflowScriptRefusal(workflow));
+        if (workflow !== undefined)
+          yield* workflowStartGate(scope, workflow, plan.makers.flatMap((stage): WorkflowStep[] => stage.script !== undefined ? [] : [
+            { name: stage.name, version: stage.version },
+            ...(stage.review === undefined ? [] : [{ name: stage.review, current: true as const }]),
+            ...(stage.release === undefined ? [] : [{ name: stage.release, current: true as const }]),
+          ]));
+        const staged = pinned === undefined ? plan : { ...plan, pinned: true };
         const first = yield* board.roster(scope, (store, principal) => {
           const item = resolveWorkItem(store, principal, { issue: input.issue });
-          return makeStagedRequest(store, item!.issue, staged);
+          return makeStagedRequest(store, item!.issue, pinned !== undefined
+            ? { ...staged, instructions: staged.instructions.replaceAll(WORKFLOW_RUN_ITEM, String(item!.issue)) }
+            : staged);
         }).pipe(Effect.mapError(runFailure));
         input = stagedInput(first);
         start = startFields(first);
+        if (scriptStage(start)) return yield* startScriptStep(scope, input, start);
         copy = yield* resolveRunSkill(scope, input, copies);
       }
     }
@@ -461,6 +752,13 @@ export const startAgentRun = Effect.fn("Turnless.startAgentRun")(function* (
       `No enabled, signed-in ${model.provider} account in this project serves ${model.model}${model.options.length ? " with those options" : ""}.`,
     );
 
+  const workflow = runWorkflowOf(copy.name, chain);
+  // A workflow runs as its steps. Run on its own, a wf- skill with no makers would be a run of the
+  // workflow that names no work, still carrying the workflow's access.
+  if (workflow !== undefined && copy.name === workflow)
+    return yield* fail(`${workflow} lists no steps (makers), so it can't run. Apply the workflow with its steps.`);
+  const workflowCreatedAt = yield* workflowStartGate(scope, workflow, workflow === undefined ? [] : [ranStep(copy)]);
+
   const runId = ThreadId.make(`${AGENT_RUN_PREFIX}${Crypto.randomUUID()}`);
   const config = yield* ServerConfig;
   // With files, the run starts in a fresh folder holding copies of only those.
@@ -538,6 +836,7 @@ export const startAgentRun = Effect.fn("Turnless.startAgentRun")(function* (
     linkWork(store, principal, item, "run", runId);
     return { item, text };
   });
+  setAgentRunWorkflow(runId, workflow, workflowCreatedAt);
   setAgentRunSeat(runId, scope.invokingThreadId);
   setAgentRunHolds(runId, holds);
 

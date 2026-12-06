@@ -43,6 +43,7 @@ import {
 import { claudeSecureStorageInstances } from "../provider/Layers/ProviderInstanceRegistryHydration.ts";
 import { mergeProviderInstanceEnvironment } from "../provider/ProviderInstanceEnvironment.ts";
 import { pendingPackCompanies } from "./CompanyPacks.ts";
+import { writeStarterFolder } from "./folder/starterFolder.ts";
 import { FIRST_NEXT_TASK_ID, FIRST_NEXT_TITLE, FIRST_WELCOME_TASK_ID } from "./fixedAnswers.ts";
 import {
   defaultCompanyFolder,
@@ -713,6 +714,21 @@ export const make = Effect.gen(function* () {
           branch: null,
           worktreePath: null,
           createdAt: receipt.createdAt,
+        });
+        // The company's setup as files, for the person and the character to grow.
+        yield* Effect.try({
+          try: () =>
+            writeStarterFolder(workspaceRoot, {
+              companyName: input.companyName?.trim() || input.title.trim(),
+              purpose: input.purpose?.trim() ?? "",
+              agentName: input.agentName?.trim() || "Helper",
+              instanceId: agent.instanceId,
+              model: agent.model,
+            }),
+          catch: () =>
+            fail(
+              "Could not write your company's .turnless folder. Check folder permissions, then retry.",
+            ),
         });
         const settings = yield* settingsService.getSettings;
         // First Run seeds the installation's initial administrator. Later

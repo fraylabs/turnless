@@ -26,7 +26,6 @@ import {
   isCompanyTab,
   type CompanyTab,
 } from "./turnlessShell";
-import { useMeetingsSummary } from "./useMeetingsSummary";
 import { useTurnlessHuman } from "./useTurnlessHuman";
 
 export type CompanyHomeParams = {
@@ -91,7 +90,6 @@ function CompanyScreen(props: {
   const { snapshot } = useTurnlessHuman(environmentId);
   const { companies, current, select } = company;
   const projectIds = companyProjectIds(current);
-  const meetings = useMeetingsSummary(environmentId, projectIds);
   const ready = snapshot?.status === "ready" ? snapshot : null;
   const counts = useMemo(() => {
     if (!ready || company.blocked) return null;
@@ -138,7 +136,6 @@ function CompanyScreen(props: {
       <CompanyHeader
         name={current?.name ?? "Company"}
         counts={counts}
-        unread={meetings.unread > 0}
         menu={menu}
         tab={tab}
         onTab={setTab}
@@ -146,39 +143,6 @@ function CompanyScreen(props: {
         onMenuItem={onMenuItem}
       />
       <CompanyDirectoryNotice {...company} />
-      {tab === "chats" && meetings.running.length > 0 ? (
-        <View className="mx-4 mb-2 mt-2 overflow-hidden rounded-[20px] border border-border bg-card">
-          {meetings.running.map((meeting, index) => (
-            <Pressable
-              key={`${meeting.projectId}:${meeting.id}`}
-              accessibilityRole="button"
-              accessibilityLabel={`${meeting.title}, meeting running`}
-              onPress={() =>
-                navigation.navigate("MeetingChat", {
-                  environmentId,
-                  projectId: meeting.projectId,
-                  meetingId: meeting.id,
-                  title: meeting.title,
-                })
-              }
-              className={`flex-row items-center gap-3 px-4 py-3 active:opacity-70 ${index > 0 ? "border-t border-border-subtle" : ""}`}
-            >
-              <SymbolView
-                name="text.bubble"
-                size={16}
-                tintColorClassName="accent-icon"
-                type="monochrome"
-              />
-              <View className="min-w-0 flex-1">
-                <Text numberOfLines={1} className="font-t3-bold text-base text-foreground">
-                  {meeting.title}
-                </Text>
-                <Text className="text-xs text-foreground-muted">Meeting · running now</Text>
-              </View>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
     </>
   );
 

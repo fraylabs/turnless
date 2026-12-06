@@ -523,7 +523,6 @@ function ProjectDetail({
         defaultModelSelection: ModelSelection | null;
         defaultThreadEnvMode: ThreadEnvMode | null;
         autoPull: boolean;
-        scratch: boolean;
         faviconPath: string | null;
         projectIcon: ProjectIconOverride | null;
         allowedProviderInstanceIds: readonly ProviderInstanceId[] | null;
@@ -1178,19 +1177,6 @@ function ProjectDetail({
                 disabled={savingBrowserAccess}
                 aria-label="Automatically pull the default branch"
                 onCheckedChange={(enabled) => void setAutoPull(enabled)}
-              />
-            }
-          />
-          <SettingsRow
-            title="Scratch project"
-            description="Scratch projects leave the project list; their chats show as No project."
-            control={
-              <Switch
-                checked={group.memberProjects.some((member) => member.scratch === true)}
-                aria-label="Scratch project"
-                onCheckedChange={(scratch) =>
-                  void updateAllMembers({ scratch }, "Failed to change scratch project")
-                }
               />
             }
           />

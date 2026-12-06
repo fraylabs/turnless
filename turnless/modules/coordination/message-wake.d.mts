@@ -36,6 +36,8 @@ export function messageWakeFooter(options: {
   hasIssue: boolean;
   messageOnly?: boolean;
   midTurn?: boolean;
+  /** The Board runs work as issues alone: no message, task.dispose or meeting hints. */
+  issuesOnly?: boolean;
 }): string;
 export function missedWakeLine(row: {
   issue: number | null;

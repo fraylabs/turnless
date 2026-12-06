@@ -1,6 +1,6 @@
 import type { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 
-import { runHolds } from "./agentRunSeats.ts";
+import { agentRunWorkflow, currentAgentRun, runHolds } from "./agentRunSeats.ts";
 
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;
@@ -46,15 +46,30 @@ export function setActAsVaultFill(
   else vaultFillByThread.delete(threadId);
 }
 
-/** A live agent.run session acting as this seat, when the seat has none of its own. */
+/**
+ * A live agent.run session acting as this seat, when the seat has none of its own.
+ * A workflow run's session is never lent: its capability is the workflow's, not the seat's.
+ */
 const runSessionFor = (seat: ThreadId): McpProviderSessionConfig | undefined => {
-  for (const config of sessionsByThread.values()) if (config.seatThreadId === seat) return config;
+  for (const config of sessionsByThread.values())
+    if (config.seatThreadId === seat && agentRunWorkflow(config.threadId) === undefined) return config;
   return undefined;
+};
+
+/**
+ * The workflow run the current call is made for. A workflow run uses only its own
+ * capability (the workflow's access); it never falls back to its character's.
+ */
+const scopedWorkflowRun = (): ThreadId | undefined => {
+  const run = currentAgentRun();
+  return run !== undefined && agentRunWorkflow(run) !== undefined ? (run as ThreadId) : undefined;
 };
 
 export function readActAsVaultFill(
   threadId: ThreadId,
 ): { readonly url: string; readonly token: string } | undefined {
+  const workflowRun = scopedWorkflowRun();
+  if (workflowRun !== undefined) return vaultFillByThread.get(workflowRun);
   const own = vaultFillByThread.get(threadId);
   if (own) return own;
   const run = runSessionFor(threadId);
@@ -63,11 +78,14 @@ export function readActAsVaultFill(
 
 /**
  * A seat's ActAs vault capability: its own session's, or an agent.run session
- * acting as it (minted for the seat, so it is the same access).
+ * acting as it (minted for the seat, so it is the same access). Inside a workflow
+ * run's call, that run's own capability alone.
  */
 export function readSeatActAsVault(
   seat: ThreadId,
 ): { readonly url: string; readonly token: string } | undefined {
+  const workflowRun = scopedWorkflowRun();
+  if (workflowRun !== undefined) return sessionsByThread.get(workflowRun)?.actasVault;
   return sessionsByThread.get(seat)?.actasVault ?? runSessionFor(seat)?.actasVault;
 }
 // Kept apart from the config: proof of a loaded tool is cached per config

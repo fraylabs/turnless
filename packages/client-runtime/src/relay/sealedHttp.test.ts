@@ -46,6 +46,35 @@ describe("sealedHttpClient", () => {
     expect(text(onWire[0]!)).not.toContain("ping");
   });
 
+  it("keeps the body's own type, so the Mac's server reads a form as a form", async () => {
+    const types: Array<string> = [];
+    const relay = HttpClient.make((request) =>
+      Effect.sync(() => {
+        const body = request.body;
+        if (body._tag !== "Uint8Array") throw new Error("expected sealed bytes on the wire");
+        types.push(body.contentType);
+        return HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }));
+      }),
+    );
+    const phone = sealedHttpClient(relay, codec);
+    const form = new TextEncoder().encode("grant_type=exchange&subject_token=made-up");
+    await Effect.runPromise(
+      phone.execute(
+        HttpClientRequest.post("https://relay.example.invalid/oauth/token").pipe(
+          HttpClientRequest.setBody(HttpBody.uint8Array(form, "application/x-www-form-urlencoded")),
+        ),
+      ),
+    );
+    await Effect.runPromise(
+      phone.execute(
+        HttpClientRequest.post("https://relay.example.invalid/rpc").pipe(
+          HttpClientRequest.setBody(HttpBody.uint8Array(form, "application/json")),
+        ),
+      ),
+    );
+    expect(types).toEqual(["application/x-www-form-urlencoded", "application/json"]);
+  });
+
   it("leaves an empty body and a 204 response untouched", async () => {
     const relay = HttpClient.make((request) =>
       Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }))),

@@ -80,10 +80,6 @@ export type SiteSignInConfig = {
     readonly newPassword?: string;
     /** A card item for a checkout: only browser_secret_fill's card kinds read it, one field at a time. */
     readonly card?: string;
-    /** The owner's details for sign-up forms (#39), each a plain item: full name, phone, birth date as YYYY-MM-DD. */
-    readonly ownerName?: string;
-    readonly phone?: string;
-    readonly birthDate?: string;
   };
   readonly verification?:
     | { readonly kind: "code"; readonly connection: string; readonly inboxId: string; readonly sender: string; readonly subject?: string;
@@ -92,7 +88,18 @@ export type SiteSignInConfig = {
     | { readonly kind: "link"; readonly connection: string; readonly inboxId: string; readonly sender: string; readonly subject?: string; readonly urlHost: string; readonly urlPathPrefix: string };
 };
 
+/**
+ * The owner's details for sign-up forms (#39), set once for the company and used on every site:
+ * vault paths of plain items holding the full name, the phone number and the birth date as YYYY-MM-DD.
+ */
+export type OwnerDetailsConfig = {
+  readonly name?: string;
+  readonly phone?: string;
+  readonly birthDate?: string;
+};
+
 export type ComputerUsePurposeConfig = {
+  readonly owner?: OwnerDetailsConfig;
   readonly apple?: ApplePurposeConfig;
   readonly stripe?: StripeDashboardPurposeConfig;
   readonly sites?: Readonly<Record<string, SiteSignInConfig>>;
@@ -195,11 +202,7 @@ function decodeSite(value: unknown): SiteSignInConfig | undefined {
   if (p.card !== undefined && (!vaultPath(p.card) || /^(\/.+)\/session(-[A-Za-z0-9-]+)?$/.test(p.card) ||
       [p.login, p.identifier, p.password, p.code, p.newPassword].includes(p.card) ||
       (typeof p.newPassword === "string" && p.card.startsWith(p.newPassword + "-")))) return undefined;
-  // An owner-detail path is its own item: never a login, password, code, card, staging or session path.
-  const ownerPaths = [p.ownerName, p.phone, p.birthDate].filter((path) => path !== undefined);
-  const otherPaths = new Set([p.login, p.identifier, p.password, p.code, p.newPassword, p.card]);
-  if (ownerPaths.some((path) => !vaultPath(path) || /^(\/.+)\/session(-[A-Za-z0-9-]+)?$/.test(path) || otherPaths.has(path) ||
-      (typeof p.newPassword === "string" && path.startsWith(p.newPassword + "-"))) || new Set(ownerPaths).size !== ownerPaths.length) return undefined;
+  // Older files named owner details on each site; they are now set once for the company (`owner`), so these keys are ignored.
   if (!hasOnlyKeys(p, ["login", "identifierField", "identifier", "password", "code", "newPassword", "card", "ownerName", "phone", "birthDate"]) || !shortName(root.accountRef) ||
       !Array.isArray(root.allowedOrigins) || root.allowedOrigins.length < 1 || root.allowedOrigins.length > 32 ||
       !root.allowedOrigins.every(validHttpsOrigin) || new Set(root.allowedOrigins).size !== root.allowedOrigins.length ||
@@ -238,9 +241,7 @@ function decodeSite(value: unknown): SiteSignInConfig | undefined {
     ...(typeof root.browserProfile === "string" ? { browserProfile: root.browserProfile } : {}),
     vaultPaths: { ...(noSignIn ? {} : loginItem ? { login: p.login as string, ...(p.identifierField ? { identifierField: p.identifierField } : {}) }
       : { identifier: p.identifier as string, password: p.password as string }), ...(typeof p.code === "string" ? { code: p.code } : {}),
-      ...(typeof p.newPassword === "string" ? { newPassword: p.newPassword } : {}), ...(typeof p.card === "string" ? { card: p.card } : {}),
-      ...(typeof p.ownerName === "string" ? { ownerName: p.ownerName } : {}), ...(typeof p.phone === "string" ? { phone: p.phone } : {}),
-      ...(typeof p.birthDate === "string" ? { birthDate: p.birthDate } : {}) },
+      ...(typeof p.newPassword === "string" ? { newPassword: p.newPassword } : {}), ...(typeof p.card === "string" ? { card: p.card } : {}) },
     ...(verification ? { verification } : {}) };
 }
 
@@ -319,6 +320,23 @@ export function siteSessionLoginProblem(sites: Readonly<Record<string, SiteSignI
   return undefined;
 }
 
+/**
+ * The company's owner details, or undefined when invalid: each a vault path of its own, never a
+ * session path or any path a site reads for signing in, staging a new password or a card.
+ */
+function decodeOwner(value: unknown, sites: Readonly<Record<string, SiteSignInConfig>> | undefined): OwnerDetailsConfig | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const o = value as Record<string, unknown>;
+  const paths = [o.name, o.phone, o.birthDate].filter((path) => path !== undefined);
+  if (!hasOnlyKeys(o, ["name", "phone", "birthDate"]) || paths.length === 0 || new Set(paths).size !== paths.length) return undefined;
+  const sitePaths = Object.values(sites ?? {}).map((site) => site.vaultPaths);
+  if (paths.some((path) => !vaultPath(path) || /^(\/.+)\/session(-[A-Za-z0-9-]+)?$/.test(path) ||
+      sitePaths.some((p) => [p.login, p.identifier, p.password, p.code, p.newPassword, p.card].includes(path) ||
+        (p.newPassword !== undefined && path.startsWith(p.newPassword + "-"))))) return undefined;
+  return { ...(typeof o.name === "string" ? { name: o.name } : {}), ...(typeof o.phone === "string" ? { phone: o.phone } : {}),
+    ...(typeof o.birthDate === "string" ? { birthDate: o.birthDate } : {}) };
+}
+
 /** Decode a file that contains only account identifiers and vault paths, never credential values. */
 export function decodeComputerUsePurposeConfig(value: unknown): ComputerUsePurposeConfig | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
@@ -326,7 +344,7 @@ export function decodeComputerUsePurposeConfig(value: unknown): ComputerUsePurpo
   // `sites` belongs to the separate site-login configuration in the same
   // computer-use.json file. Ignore that namespace here so adding a private
   // app-window key cannot invalidate existing browser-site entries.
-  if (Object.keys(root).some((key) => key !== "apple" && key !== "stripe" && key !== "apiKeys" && key !== "sites")) return undefined;
+  if (Object.keys(root).some((key) => key !== "apple" && key !== "stripe" && key !== "apiKeys" && key !== "sites" && key !== "owner")) return undefined;
   const apple = root.apple === undefined ? undefined : decodeApple(root.apple);
   const stripe = root.stripe === undefined ? undefined : decodeStripe(root.stripe);
   let sites: Record<string, SiteSignInConfig> | undefined;
@@ -359,11 +377,13 @@ export function decodeComputerUsePurposeConfig(value: unknown): ComputerUsePurpo
       apiKeys[id] = entry;
     }
   }
+  const owner = root.owner === undefined ? undefined : decodeOwner(root.owner, sites);
   const emptySitesOnly = root.sites !== undefined && typeof root.sites === "object" && root.sites !== null &&
     !Array.isArray(root.sites) && Object.keys(root.sites).length === 0;
   if ((root.apple !== undefined && !apple) || (root.stripe !== undefined && !stripe) ||
-      (root.apiKeys !== undefined && !apiKeys) || (!apple && !stripe && !sites && !apiKeys && !emptySitesOnly)) return undefined;
-  return { ...(apple ? { apple } : {}), ...(stripe ? { stripe } : {}), ...(sites ? { sites } : {}),
+      (root.apiKeys !== undefined && !apiKeys) || (root.owner !== undefined && !owner) ||
+      (!apple && !stripe && !sites && !apiKeys && !owner && !emptySitesOnly)) return undefined;
+  return { ...(owner ? { owner } : {}), ...(apple ? { apple } : {}), ...(stripe ? { stripe } : {}), ...(sites ? { sites } : {}),
     ...(apiKeys ? { apiKeys } : {}), ...(emptySitesOnly ? { sites: {} } : {}) };
 }
 
@@ -414,6 +434,7 @@ export function updateComputerUseSiteConfig(
     ...(rawRoot.apple !== undefined ? { apple: rawRoot.apple } : {}),
     ...(rawRoot.stripe !== undefined ? { stripe: rawRoot.stripe } : {}),
     ...(rawRoot.apiKeys !== undefined ? { apiKeys: rawRoot.apiKeys } : {}),
+    ...(rawRoot.owner !== undefined ? { owner: rawRoot.owner } : {}),
     sites,
   };
   const validated = decodeComputerUsePurposeConfig(nextDocument);

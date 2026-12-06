@@ -32,7 +32,6 @@ import { BoardRouteScreen } from "./features/board/BoardRouteScreen";
 import { TodoRouteScreen } from "./features/turnless/TodoRouteScreen";
 import { AddSecretRouteScreen } from "./features/turnless/AddSecretRouteScreen";
 import { OutcomesRouteScreen } from "./features/turnless/OutcomesRouteScreen";
-import { MeetingsRouteScreen, MeetingChatRouteScreen } from "./features/turnless/MeetingsRouteScreen";
 import { TurnlessHomeRouteScreen } from "./features/turnless/NeedsYouRouteScreen";
 import { TurnlessInboxWatcher } from "./features/turnless/TurnlessInboxWatcher";
 import { ExtensionScreenRouteScreen } from "./features/turnless/ExtensionScreenRouteScreen";
@@ -547,16 +546,6 @@ const CompanyStack = createNativeStackNavigator({
       screen: SkillsRouteScreen,
       linking: ROUTE.Skills.path,
       options: { ...TURNLESS_PAGE_OPTIONS, title: "Skills" },
-    }),
-    Meetings: createNativeStackScreen({
-      screen: MeetingsRouteScreen,
-      linking: ROUTE.Meetings.path,
-      options: { ...TURNLESS_PAGE_OPTIONS, title: "Meetings" },
-    }),
-    MeetingChat: createNativeStackScreen({
-      screen: MeetingChatRouteScreen,
-      linking: ROUTE.MeetingChat.path,
-      options: { ...SOLID_HEADER_OPTIONS, title: "Meeting" },
     }),
     Board: createNativeStackScreen({
       screen: BoardRouteScreen,

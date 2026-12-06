@@ -1,6 +1,5 @@
 import { isRedirect } from "@tanstack/react-router";
 import { expect, it } from "vite-plus/test";
-import { Route as MeetingsRoute } from "../../routes/_chat.meetings";
 import { Route as MemoryRoute } from "../../routes/_chat.memory";
 import { Route as SecretRoute } from "../../routes/_chat.secret";
 import { Route as SettingsSkillsRoute } from "../../routes/settings.skills";
@@ -23,7 +22,6 @@ it("#90-E1 old links land on their new place, never an empty page", () => {
     to: "/company",
     search: { decision: "d-12" },
   });
-  expect(redirectOf(MeetingsRoute)).toMatchObject({ to: "/company", hash: "meetings" });
   expect(redirectOf(SecretRoute)).toMatchObject({ to: "/inbox", search: { secret: true } });
   expect(redirectOf(SettingsSkillsRoute)).toMatchObject({ to: "/skills" });
 });

@@ -3,7 +3,8 @@
 // attach to one authorized tab and detach when done. The browser keeps one window:
 // each seat site is a tab group in it, and any other window (a page's pop-up, a
 // target=_blank in a new window) is folded back into it as tabs. It holds every
-// tab to its site's origins, reports what it blocked and cancels every download.
+// tab to its site's origins and reports what it blocked. Downloads save, unasked,
+// to the profile's Downloads folder (profile.ts).
 // Seats see and act on their own site's tab only: screenshots with private and
 // key-like text blacked out, trusted clicks and rich typing, private fills and key capture.
 import {
@@ -167,7 +168,7 @@ const BUILD = "__TURNLESS_EXTENSION_BUILD__";
 
 const STATE_KEY = "turnless.agentBrowser.v2";
 
-/** @typedef {{ seat: string, site: string, title: string, allow: string[], groupId: number, tabIds: number[], popupsAsTabs: number, blocked?: Record<string, number>, submitPending?: boolean, openedAt?: number, linkTabIds?: number[], events?: Array<{ at: number, kind: string, detail?: string }> }} SeatSite */
+/** @typedef {{ seat: string, site: string, title: string, allow: string[], groupId: number, tabIds: number[], popupsAsTabs: number, blocked?: Record<string, number>, openedAt?: number, linkTabIds?: number[], events?: Array<{ at: number, kind: string, detail?: string }> }} SeatSite */
 /** @returns {Promise<{ sites: Record<string, SeatSite>, windowId?: number, refusedPopups?: number, ownerPreviewMoved?: boolean, idlePlaceholder?: number }>} */
 async function loadState() {
   const stored = (await chrome.storage.session.get(STATE_KEY))[STATE_KEY];
@@ -251,12 +252,14 @@ async function ownTab(state, entry, tabId, url, createdAt = Date.now()) {
   await saveState(state);
   await applyRules(state);
   if (entry.groupId === -1) {
-    entry.groupId = await chrome.tabs.group({
-      tabIds: [tabId],
-      createProperties: { windowId: state.windowId },
-    });
-    await chrome.tabGroups.update(entry.groupId, { title: entry.title, color: "blue" });
-    await saveState(state);
+    const groupId = await chrome.tabs
+      .group({ tabIds: [tabId], createProperties: { windowId: state.windowId } })
+      .catch(() => undefined);
+    if (groupId !== undefined) {
+      entry.groupId = groupId;
+      await chrome.tabGroups.update(entry.groupId, { title: entry.title, color: "blue" }).catch(() => {});
+      await saveState(state);
+    }
   } else await chrome.tabs.group({ tabIds: [tabId], groupId: entry.groupId }).catch(() => {});
   if (url) await chrome.tabs.update(tabId, { url }).catch(() => {});
 }
@@ -275,16 +278,16 @@ async function popupUrl(tab) {
 
 /**
  * Folds any window other than the company's one back into it. Tabs of a normal
- * window move over. A pop-up window's tab can't move, so its page reopens as a
- * tab beside its opener (the page loses window.opener, so a sign-in pop-up that
- * needs it won't finish) and the pop-up closes. Any other pop-up is refused:
- * closed and counted.
+ * window move over. A pop-up window can't move, so an allowed pop-up stays where
+ * it is with its opener and becomes one of the site's tabs. Any other pop-up is
+ * refused: closed and counted.
  */
 async function foldWindow(state, windowId, createdAt = Date.now()) {
   const main = await mainWindow(state);
   if (windowId === main) return;
   const window = await chrome.windows.get(windowId, { populate: true }).catch(() => undefined);
   if (!window) return;
+  let kept = false;
   for (const tab of window.tabs ?? []) {
     const entry = entryOf(state, tab.id) ?? entryOf(state, tab.openerTabId);
     if (window.type === "normal") {
@@ -295,21 +298,17 @@ async function foldWindow(state, windowId, createdAt = Date.now()) {
     const url = await popupUrl(tab);
     if (!entry || !allowedUrl(url, entry.allow)) {
       state.refusedPopups = (state.refusedPopups ?? 0) + 1;
+      await chrome.tabs.remove(tab.id).catch(() => {});
       continue;
     }
-    const opener = entry.tabIds.find((id) => id !== tab.id) ?? entry.tabIds[0];
-    entry.tabIds = entry.tabIds.filter((id) => id !== tab.id);
-    entry.popupsAsTabs = (entry.popupsAsTabs ?? 0) + 1;
-    addEvent(entry, "popup_as_tab");
-    const reopened = await chrome.tabs.create({
-      windowId: main,
-      url: "about:blank",
-      active: true,
-      ...(opener === undefined ? {} : { openerTabId: opener }),
-    });
-    await ownTab(state, entry, reopened.id, url, createdAt);
+    kept = true;
+    if (!entry.tabIds.includes(tab.id)) {
+      entry.popupsAsTabs = (entry.popupsAsTabs ?? 0) + 1;
+      addEvent(entry, "popup_as_tab");
+    }
+    await ownTab(state, entry, tab.id, undefined, createdAt);
   }
-  await chrome.windows.remove(windowId).catch(() => {});
+  if (!kept) await chrome.windows.remove(windowId).catch(() => {});
   await saveState(state);
   await applyRules(state);
 }
@@ -1003,8 +1002,7 @@ const handlers = {
         return { entry, tab, after, diagnostic, shot, settled };
       });
       const { canvas, masked, blank, capturedUrl, enrollmentPrivate } = shot;
-      // The seat has looked since its last submit, so it may submit again.
-      await updateEntry(seat, site, (current) => { delete current.submitPending; current.lastScreenshot = { width: after.width, height: after.height, tabId: tab.id, diagnostic }; });
+      await updateEntry(seat, site, (current) => { current.lastScreenshot = { width: after.width, height: after.height, tabId: tab.id, diagnostic }; });
       return {
         data: await base64(canvas, { type: "image/png" }),
         width: after.width,
@@ -1204,11 +1202,10 @@ const handlers = {
         throw Object.assign(new Error("key_target_changed"), error?.detail ? { detail: error.detail } : {});
       });
       const frameId = target.frameId;
-      const prepared = await inTab(tab.id, pressKey, [key, shift === true, !entry.submitPending], frameId);
+      const prepared = await inTab(tab.id, pressKey, [key, shift === true], frameId);
       if (prepared.reason) throw new Error(prepared.reason);
       if (!prepared.ready || typeof prepared.nonce !== "string") throw new Error("key_target_changed");
       try {
-        if (prepared.submitted) await updateEntry(seat, site, (current) => (current.submitPending = true));
         const validate = async () => {
           const current = await readySite(seat, site);
           if (current.tab.id !== tab.id || current.tab.url !== tab.url) throw new Error("page_changed");
@@ -1268,7 +1265,6 @@ const handlers = {
   drag: ({ seat, site, x, y, toX, toY }, pageSerial) =>
     pageSerial(async () => {
       const { entry, tab } = await readySite(seat, site);
-      if (entry.submitPending) throw new Error("submit_pending");
       const screenshot = matchingScreenshot(entry, tab);
       // Both points may sit in an allowed frame or an allowed challenge frame inside it (#31).
       const dragDeps = frameRouteDeps();
@@ -1279,7 +1275,6 @@ const handlers = {
       const validate = async (fn) => {
         const current = await readySite(seat, site);
         if (current.tab.id !== tab.id || current.tab.url !== tab.url) throw new Error("page_changed");
-        if (current.entry.submitPending) throw new Error("submit_pending");
         if (frameId !== 0) {
           // The same frames, srcs and offsets as when the targets were held, else nothing is sent.
           const again = await resolveDragFrames(dragDeps, tab.id, current.entry.allow ?? [], x, y, toX, toY, null).catch(() => null);
@@ -1631,13 +1626,6 @@ chrome.webNavigation.onErrorOccurred.addListener((details) => {
     await saveState(state);
   });
 });
-chrome.downloads.onCreated.addListener((item) => {
-  chrome.downloads
-    .cancel(item.id)
-    .then(() => chrome.downloads.erase({ id: item.id }))
-    .catch(() => {});
-});
-
 // The block rule is in place from the moment the worker starts, and any window
 // beyond the first (one opened before the worker ran) is folded back.
 serial(async () => {
@@ -1758,7 +1746,7 @@ async function connect() {
       if (["select", "drag", "upload"].includes(request.cmd)) {
         try { await requireInputClear(request.args?.seat, request.args?.site); } catch (holdError) { held = holdError?.message === "input_recovery_required"; }
       }
-      const detail = held ? `Input for this tab is held; stop and report it. ${typeof error?.detail === "string" ? error.detail : ""}` : error?.detail;
+      const detail = held ? `Input for this tab is held. ${typeof error?.detail === "string" ? error.detail : ""}` : error?.detail;
       socket.send(
         JSON.stringify({
           id: request.id,

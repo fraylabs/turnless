@@ -25,7 +25,10 @@ export interface RelayDeps {
   readonly store: RelayStore;
   readonly apns: ApnsConfig | null;
   readonly cloudflare: CloudflareConfig | null;
-  /** Paid Mobile check by Mac ID; the account service answers this once it exists. */
+  /**
+   * Paid Mobile check by Mac ID: may this Mac connect, receive phone traffic, push and hold a
+   * tunnel. Getting an address does not need it.
+   */
   readonly allowsMobile: (macId: string) => Promise<boolean>;
   readonly now: () => number;
   readonly fetcher?: typeof fetch;
@@ -185,7 +188,8 @@ export async function handle(request: Request, deps: RelayDeps): Promise<Respons
   if (route === "POST /v1/endpoint") {
     const signed = await readSigned(request, url.pathname, deps, false);
     if (signed instanceof Response) return signed;
-    if (!(await deps.allowsMobile(signed.macId))) return refuse(402, "mobile-required");
+    // Any registered Mac gets an address: it needs one to put itself on its account, and the
+    // account's plan is what lets it in. Connecting and phone traffic stay Mobile-only below.
     const mac = (await deps.store.getMac(signed.macId))!;
     let relaySlug = mac.relaySlug ?? null;
     if (relaySlug === null) {
@@ -197,6 +201,8 @@ export async function handle(request: Request, deps: RelayDeps): Promise<Respons
       url: `https://${relaySlug}-m.${deps.zoneName}`,
       // wss in production; ws only when the relay itself is plain http (wrangler dev).
       connectUrl: `${url.protocol === "http:" ? "ws" : "wss"}://${url.host}/v1/connect`,
+      // False while the relay won't carry this Mac, so the Mac can say why it isn't reachable.
+      allowed: await deps.allowsMobile(signed.macId),
     });
   }
 

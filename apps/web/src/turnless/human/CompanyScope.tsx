@@ -3,6 +3,7 @@ import type { EnvironmentId, TurnlessCompanyDirectory } from "@t3tools/contracts
 import { turnlessHumanEnvironment } from "../../state/turnlessHuman";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useFinishPendingTeam } from "./pendingTeam";
+import { nextCompanySelection } from "./companySelection";
 
 type Company = TurnlessCompanyDirectory["companies"][number];
 const selectionKey = (environmentId: string) => `turnless-company:${environmentId}`;
@@ -50,6 +51,7 @@ export function CompanyScopeProvider({
     let live = true;
     let retry: number | undefined;
     let failures = 0;
+    let preferSaved = true;
     const refresh = async () => {
       window.clearTimeout(retry);
       const result = await read({ environmentId, input: {} });
@@ -70,16 +72,18 @@ export function CompanyScopeProvider({
       setError(null);
       setCompanies(result.value.companies);
       const saved = readSelection(environmentId);
-      setSelected((previous) => {
-        const candidate = saved ?? previous;
-        return result.value.companies.some((c) => c.id === candidate)
-          ? candidate
-          : (result.value.companies[0]?.id ?? null);
-      });
+      const useSaved = preferSaved;
+      preferSaved = false;
+      setSelected((previous) =>
+        nextCompanySelection(result.value.companies, previous, saved, useSaved),
+      );
     };
     void refresh();
     const timer = window.setInterval(() => void refresh(), 10_000);
-    const changed = () => void refresh();
+    const changed = () => {
+      preferSaved = true;
+      void refresh();
+    };
     window.addEventListener("turnless-company-changed", changed);
     return () => {
       live = false;

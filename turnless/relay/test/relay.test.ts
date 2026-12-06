@@ -219,6 +219,50 @@ describe("tunnel", () => {
 });
 
 describe("relay-carried endpoint", () => {
+  it("gives a Mac without a plan its address, and refuses its connect, push and phone traffic", async () => {
+    const unpaid: RelayDeps = { ...deps, allowsMobile: async () => false };
+    const endpoint = await handle(await signed(mac, "POST", "/v1/endpoint", {}), unpaid);
+    expect(endpoint.status).toBe(200);
+    const { url, allowed } = (await endpoint.json()) as { url: string; allowed: boolean };
+    expect(url).toMatch(/^https:\/\/[a-z2-9]{12}-m\.turnless\.sh$/);
+    expect(allowed).toBe(false);
+
+    const headers = await signRequest({
+      privateKeyPem: mac.privateKey,
+      method: "GET",
+      path: "/v1/connect",
+      macId: await macIdFromPublicKey(mac.publicKey),
+      body: "",
+      now: NOW,
+    });
+    const connect = await handle(
+      new Request("https://relay.turnless.sh/v1/connect", {
+        headers: { ...headers, upgrade: "websocket" },
+      }),
+      unpaid,
+    );
+    expect(connect.status).toBe(402);
+    expect(await connect.json()).toEqual({ ok: false, error: "mobile-required" });
+    const push = await handle(
+      await signed(mac, "POST", "/v1/push", {
+        deviceToken: TOKEN,
+        environment: "production",
+        title: "x",
+        data: {},
+      }),
+      unpaid,
+    );
+    expect(push.status).toBe(402);
+    expect((await handle(new Request(`${url}/api/x`), unpaid)).status).toBe(404);
+
+    // The same Mac, once its account has a plan, keeps the address it was given.
+    const paid = (await (
+      await handle(await signed(mac, "POST", "/v1/endpoint", {}), deps)
+    ).json()) as { url: string; allowed: boolean };
+    expect(paid.url).toBe(url);
+    expect(paid.allowed).toBe(true);
+  });
+
   it("gives each Mac a stable <slug>-m address and a signed connect socket", async () => {
     const first = (await (
       await handle(await signed(mac, "POST", "/v1/endpoint", {}), deps)

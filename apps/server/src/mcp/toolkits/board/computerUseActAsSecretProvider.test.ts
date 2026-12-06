@@ -652,7 +652,7 @@ describe("computer-use ActAs provider", () => {
       fetch: async () => { custodyCalls += 1; return envelope({}); } });
     await expect(provider.create({ threadId, jobId, machineId: "bx-test", accountRef: apple.accountRef,
       flow: "apple-sign-in", origin: "https://appstoreconnect.apple.com", kind: "code", ttlSeconds: 90 }))
-      .rejects.toThrow("codes-only inbox is not configured; stop and request the verification code from the account owner");
+      .rejects.toThrow("codes-only inbox is not configured");
     expect(custodyCalls).toBe(0);
   });
 

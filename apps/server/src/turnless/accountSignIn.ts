@@ -32,7 +32,14 @@ export const signInFailureReason = (cause: unknown): string => {
   if (code === "google_client_unconfigured") return "Google sign-in isn't set up in this build.";
   if (code === "accounts_unconfigured") return "Turnless accounts aren't set up in this build.";
   if (code === "google_sign_in_cancelled") return "Sign-in was cancelled.";
-  if (code === "google_sign_in_timed_out") return "Sign-in timed out. Try again.";
+  if (code === "google_sign_in_timed_out" || code === "apple_sign_in_timed_out")
+    return "Sign-in timed out. Try again.";
+  if (code === "apple_sign_in_cancelled") return "Sign-in was cancelled.";
+  if (code === "apple_unconfigured" || code === "social_unconfigured")
+    return "Sign in with Apple isn't available right now. Use Google or email.";
+  if (code === "email_invalid") return "Enter a full email address.";
+  if (code === "invalid_code") return "That code didn't work. Check it, or send a new one.";
+  if (code === "rate_limited") return "Too many tries. Wait a few minutes, then try again.";
   return "Couldn't sign in to Turnless. Try again.";
 };
 
@@ -296,6 +303,194 @@ export const signInWithGoogleInBrowser = async (input: {
   } finally {
     receiver.close();
   }
+};
+
+/**
+ * Waits on 127.0.0.1 for the accounts page that ends an Apple sign-in. Accounts posts the session (or
+ * an error) as a form, never in the URL; only a post carrying this attempt's client state is taken.
+ */
+export const receiveAppleSession = (input: {
+  readonly clientState: string;
+  readonly timeoutMs: number;
+}): Promise<{
+  readonly redirectUri: string;
+  readonly result: Promise<AccountSession>;
+  readonly close: () => void;
+}> =>
+  new Promise((resolveStart, rejectStart) => {
+    let finish: (value: AccountSession) => void;
+    let fail: (error: Error) => void;
+    const result = new Promise<AccountSession>((resolve, reject) => {
+      finish = resolve;
+      fail = reject;
+    });
+    const server: Server = createServer((request, response) => {
+      const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      if (url.pathname !== "/apple-callback" || request.method !== "POST") {
+        response.writeHead(404).end();
+        return;
+      }
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => {
+        body += chunk;
+        if (body.length > 16_384) request.destroy();
+      });
+      request.on("end", () => {
+        const fields = new URLSearchParams(body);
+        if (fields.get("client_state") !== input.clientState) {
+          response
+            .writeHead(400, { "content-type": "text/plain" })
+            .end("This sign-in page is out of date. Start again in Turnless.");
+          return;
+        }
+        const session = fields.get("session");
+        const accountId = fields.get("accountId");
+        const error = fields.get("error");
+        const ok = !error && !!session && !!accountId;
+        response
+          .writeHead(200, { "content-type": "text/plain" })
+          .end(
+            ok
+              ? "Signed in to Turnless. You can close this tab."
+              : "Sign-in didn't finish. You can close this tab and try again in Turnless.",
+          );
+        if (ok)
+          finish({
+            session: session!,
+            accountId: accountId!,
+            expiresAt: String(fields.get("expiresAt") ?? ""),
+          });
+        else
+          fail(
+            new AccountSignInError(
+              error === "cancelled" ? "apple_sign_in_cancelled" : (error ?? "apple_failed"),
+            ),
+          );
+        server.close();
+      });
+    });
+    server.once("error", rejectStart);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        rejectStart(new AccountSignInError("loopback_unavailable"));
+        return;
+      }
+      // @effect-diagnostics globalTimers:off - this timer bounds the callback-based loopback listener lifetime.
+      const timer = setTimeout(() => {
+        fail(new AccountSignInError("apple_sign_in_timed_out"));
+        server.close();
+      }, input.timeoutMs);
+      result.finally(() => clearTimeout(timer)).catch(() => {});
+      resolveStart({
+        redirectUri: `http://127.0.0.1:${address.port}/apple-callback`,
+        result,
+        close: () => server.close(),
+      });
+    });
+  });
+
+/**
+ * One Apple sign-in: the browser opens accounts' Apple start page with this Mac's loopback address,
+ * Apple's sheet runs there, and accounts posts the session back to the loopback. Apple gives the Mac
+ * no address to show, so the account reads as signed in without one.
+ */
+export const signInWithAppleInBrowser = async (input: {
+  readonly accountsOrigin: string;
+  readonly openUrl: (url: string) => Promise<void>;
+  readonly timeoutMs?: number;
+  readonly fetch?: typeof fetch | undefined;
+}): Promise<AccountSession & { readonly email: null }> => {
+  const clientState = base64Url(randomBytes(32));
+  const receiver = await receiveAppleSession({
+    clientState,
+    timeoutMs: input.timeoutMs ?? 5 * 60_000,
+  });
+  try {
+    const start = new URL("/v1/auth/apple/start", input.accountsOrigin);
+    start.search = new URLSearchParams({
+      redirect_uri: receiver.redirectUri,
+      client_state: clientState,
+    }).toString();
+    // The start page keeps nothing, so asking it once first is free. If accounts refuses (Apple not
+    // set up, a bad address), say so now instead of opening an error page and waiting out the timer.
+    const check = await (input.fetch ?? fetch)(start, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (check.status < 300 || check.status >= 400) {
+      const body = (await check.json().catch(() => ({}))) as { error?: string };
+      throw new AccountSignInError(body.error ?? `accounts_sign_in_failed_${check.status}`);
+    }
+    await input.openUrl(start.href);
+    return { ...(await receiver.result), email: null };
+  } finally {
+    receiver.close();
+  }
+};
+
+/** The address as accounts reads it: trimmed, lower case, one @ with something on each side. */
+export const normalizeEmail = (value: string): string | null => {
+  const address = value.trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) && address.length <= 254 ? address : null;
+};
+
+/** Asks accounts to mail a six-digit sign-in code. Accounts answers the same whether or not it sent. */
+export const startEmailSignIn = async (input: {
+  readonly accountsOrigin: string;
+  readonly email: string;
+  readonly fetch?: typeof fetch | undefined;
+}): Promise<void> => {
+  const address = normalizeEmail(input.email);
+  if (!address) throw new AccountSignInError("email_invalid");
+  const send = input.fetch ?? fetch;
+  const response = await send(new URL("/v1/auth/start", input.accountsOrigin), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: address }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new AccountSignInError(body.error ?? `accounts_sign_in_failed_${response.status}`);
+  }
+};
+
+/** Trades the mailed code for an accounts session. */
+export const verifyEmailSignIn = async (input: {
+  readonly accountsOrigin: string;
+  readonly email: string;
+  readonly code: string;
+  readonly deviceName: string;
+  readonly fetch?: typeof fetch | undefined;
+}): Promise<AccountSession & { readonly email: string }> => {
+  const address = normalizeEmail(input.email);
+  if (!address) throw new AccountSignInError("email_invalid");
+  const code = input.code.replace(/\s+/g, "");
+  if (!/^\d{6}$/.test(code)) throw new AccountSignInError("invalid_code");
+  const send = input.fetch ?? fetch;
+  const response = await send(new URL("/v1/auth/verify", input.accountsOrigin), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      email: address,
+      code,
+      device: { name: input.deviceName, platform: "macos" },
+    }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const body = (await response.json().catch(() => ({}))) as Partial<AccountSession> & {
+    error?: string;
+  };
+  if (!response.ok || typeof body.session !== "string" || typeof body.accountId !== "string")
+    throw new AccountSignInError(body.error ?? `accounts_sign_in_failed_${response.status}`);
+  return {
+    session: body.session,
+    accountId: body.accountId,
+    expiresAt: String(body.expiresAt),
+    email: address,
+  };
 };
 
 /**

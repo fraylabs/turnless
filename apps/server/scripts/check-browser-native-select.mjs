@@ -48,10 +48,11 @@ try {
   await manager.page('test','click',{...args,x:150,y:435,button:'left'});
   await manager.page('test','key',{...args,key:'Tab'});
   const submitted=await manager.page('test','key',{...args,key:' '});
-  if (!submitted.submitted) throw Error('Space submit not marked pending');
-  try { await manager.page('test','key',{...args,key:' '}); throw Error('Expected pending submit refusal'); }
-  catch (error) { if (error.code !== 'submit_pending') throw error; }
+  if (!submitted.submitted) throw Error('Space submit not marked submitted');
+  await new Promise(resolve=>setTimeout(resolve,250));
+  const again=await manager.page('test','key',{...args,key:' '});
+  if (!again.submitted) throw Error('Second Space submit was not sent');
   await new Promise(resolve=>setTimeout(resolve,250));
   console.log(JSON.stringify({submitted,events}));
-  if(events.filter(e=>e==='/event/space-submit').length!==1) throw Error('Space submit count is not one');
+  if(events.filter(e=>e==='/event/space-submit').length!==2) throw Error('Space submit count is not two');
 } finally { await manager.shutdown(); server.close(); }

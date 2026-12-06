@@ -1,3 +1,4 @@
+import { settingsPathOffered } from "./settings/settingsSearch";
 import { IS_TURNLESS_BUILD } from "../branding";
 import { tc } from "../turnless/copy";
 import { SubscriptionWaitBanner } from "./chat/SubscriptionWaitBanner";
@@ -2419,13 +2420,15 @@ export default function ChatView(props: ChatViewProps) {
             >
               {environmentReconnecting ? "Reconnecting..." : "Reconnect"}
             </Button>
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => void navigate({ to: "/settings/connections" })}
-            >
-              Connections
-            </Button>
+            {settingsPathOffered("/settings/connections") ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => void navigate({ to: "/settings/connections" })}
+              >
+                Connections
+              </Button>
+            ) : null}
           </>
         ),
       });

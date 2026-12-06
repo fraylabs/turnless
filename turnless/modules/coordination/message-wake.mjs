@@ -126,16 +126,27 @@ export function renderMessageWake(store, group) {
 
 export const MESSAGE_WAKE_HEADING = "Turnless messages\n\n";
 
-export function messageWakeFooter({ onlyMeetings, hasIssue, messageOnly, midTurn }) {
+export function messageWakeFooter({ onlyMeetings, hasIssue, messageOnly, midTurn, issuesOnly }) {
+  const urgent = midTurn
+    ? "This arrived while you were working because it's urgent: follow it from now on, then carry on with your work. "
+    : "";
+  if (issuesOnly)
+    // An issues-only Board refuses messages between its seats, task.dispose and meetings.
+    return (
+      "\n\n" +
+      (messageOnly ? "This turn's work finishes when it ends. " : "") +
+      urgent +
+      (hasIssue ? "Answer issues with issue.comment. " : "") +
+      "Anything that needs more work or someone else goes on an issue (issue.open or issue.comment)." +
+      "\n\n"
+    );
   return (
     "\n\n" +
     (messageOnly ? "This is a short message-only turn. No task.dispose is needed. " : "") +
-    (midTurn
-      ? "This arrived while you were working because it's urgent: follow it from now on, then carry on with your work. "
-      : "") +
+    urgent +
     (onlyMeetings
       ? "Reply to meeting lines with meeting.say."
-      : "Reply with message and parentId only if a reply is useful. If a message asks you for work, send the result to its sender with message and parentId when it is done; your thread alone is not seen. Use meeting.say for meeting lines.") +
+      : "Reply with message and parentId only if a reply is useful. If a message asks you for work, send the result to its sender with message and parentId when it is done; your thread alone is not seen.") +
     (hasIssue ? " Answer issues with issue.comment, not message." : "") +
     "\n\n"
   );

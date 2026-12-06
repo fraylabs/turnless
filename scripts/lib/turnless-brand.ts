@@ -33,6 +33,8 @@ export interface TurnlessBrand {
   readonly subscriptionPoolingDefault: boolean;
   readonly updateFeed: boolean;
   readonly devOpenMcp: boolean;
+  /** False hides the company's own machinery from this build; absent means included. */
+  readonly internalTools?: boolean;
   /** The per-workspace folder Turnless creates in a company's repos, such as ".turnless". */
   readonly workspaceDirName: string;
   /** Hostnames this build talks to: the product site, the relay and the update feed. */

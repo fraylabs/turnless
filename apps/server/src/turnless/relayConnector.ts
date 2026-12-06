@@ -14,6 +14,13 @@ import {
 } from "../../../../turnless/relay/src/bridge.ts";
 import { openBytes, sealBytes } from "../../../../turnless/relay/src/e2e.ts";
 import { signRequest } from "../../../../turnless/relay/src/signing.ts";
+import {
+  answerRelaySession,
+  makeRelaySessions,
+  RELAY_SESSION_HEADER,
+  RELAY_SESSION_PATH,
+  type RelaySessionPurpose,
+} from "./relaySession.ts";
 import type { RelayIdentity } from "./relayClient.ts";
 
 /**
@@ -111,6 +118,24 @@ const NOT_REMOTE = toBase64(
 );
 const NOT_SEALED = toBase64(new TextEncoder().encode(JSON.stringify({ error: "not-sealed" })));
 const NOT_LINKED = toBase64(new TextEncoder().encode(JSON.stringify({ error: "not-linked" })));
+const BAD_OFFER = toBase64(
+  new TextEncoder().encode(JSON.stringify({ error: "bad-session-offer" })),
+);
+const NO_PASS = toBase64(new TextEncoder().encode(JSON.stringify({ error: "unavailable" })));
+const NOT_ON_ACCOUNT = toBase64(
+  new TextEncoder().encode(JSON.stringify({ error: "not-on-account" })),
+);
+/**
+ * Where a phone on this Mac's account asks for its one-time pairing pass, so it never needs the
+ * code on the Mac's screen. The connector answers it itself and never forwards it: only a linked
+ * phone gets a pass, and the answer is sealed with that phone's key.
+ * Must match PHONE_PAIRING_PATH in apps/mobile/src/features/turnless/accountMacs.ts.
+ */
+export const PHONE_PAIRING_PATH = "/api/turnless/phone-pairing";
+/** What the sealed ask says. Must match PAIRING_PASS_ASK in apps/mobile/src/features/turnless/accountMacs.ts. */
+export const PAIRING_PASS_ASK = "pairing-pass";
+/** An unknown phone ID re-reads the account at most this often. */
+const PHONE_REFRESH_GAP_MS = 3_000;
 /**
  * The phone's ID, sent on every request and WebSocket it opens. The relay forwards headers as
  * they are, and the connector looks up that phone's key; the key, not the header, is the check.
@@ -184,6 +209,10 @@ export type ConnectorState =
   | { readonly state: "connected" }
   | { readonly state: "retrying"; readonly inMs: number };
 
+export type PairingPass =
+  | { readonly credential: string }
+  | { readonly refused: "not-on-account" | "unavailable" };
+
 export interface RelayConnectorOptions {
   readonly identity: RelayIdentity;
   /** wss://relay.turnless.sh/v1/connect, from POST /v1/endpoint. */
@@ -196,6 +225,24 @@ export interface RelayConnectorOptions {
    * answered only to that phone; a request from an unlinked phone is refused.
    */
   readonly phoneKey: (phoneId: string) => Buffer | null;
+  /**
+   * Whether a phone has ever started a session with this Mac (kept across restarts). Such a phone
+   * gets nothing under its pairing key alone, so a relay that drops the session header from its
+   * requests gets nothing a quantum computer could later open.
+   */
+  readonly usesSessions?: (phoneId: string) => boolean;
+  /**
+   * Called before a phone that `usesSessions` doesn't know yet gets its first session, so it is
+   * remembered across restarts. False means it could not be kept, and the session is refused.
+   */
+  readonly onSessionStarted?: (phoneId: string) => Promise<boolean>;
+  /** Re-reads the phones on this Mac's account, for a phone ID that isn't linked yet. */
+  readonly refreshPhones?: () => Promise<void>;
+  /**
+   * A one-time pairing pass for a linked phone. Refused "not-on-account" when the phone isn't on the
+   * account this Mac is signed in to right now, "unavailable" when the Mac couldn't check or make one.
+   */
+  readonly pairingPass?: (phoneId: string) => Promise<PairingPass>;
   readonly onState?: (state: ConnectorState) => void;
   readonly WebSocketImpl?: typeof WebSocket;
 }
@@ -219,10 +266,50 @@ export function startRelayConnector(options: RelayConnectorOptions): RelayConnec
     { socket: WebSocket; queue: Array<string | Uint8Array>; key: Buffer }
   >();
 
-  /** The key of the phone that sent these headers, or null when that phone isn't linked. */
-  const linkedKey = (headers: ReadonlyArray<readonly [string, string]>): Buffer | null => {
-    const phoneId = headers.find(([name]) => name.toLowerCase() === PHONE_ID_HEADER)?.[1];
-    return phoneId ? options.phoneKey(phoneId) : null;
+  const headerOf = (headers: ReadonlyArray<readonly [string, string]>, wanted: string) =>
+    headers.find(([name]) => name.toLowerCase() === wanted)?.[1] || undefined;
+  const phoneIdOf = (headers: ReadonlyArray<readonly [string, string]>): string | undefined =>
+    headerOf(headers, PHONE_ID_HEADER);
+
+  const sessions = makeRelaySessions();
+  const sessionPhones = new Set<string>();
+  const usesSessions = (phoneId: string) =>
+    sessionPhones.has(phoneId) || options.usesSessions?.(phoneId) === true;
+
+  /**
+   * The key for the phone that sent these headers, or null when that phone isn't linked. A phone
+   * that names a session gets that session's key, and only if it opened the session itself. A phone
+   * that names none is an older build and gets its pairing key, unless it has ever started a
+   * session: then it is a newer build whose header was dropped on the way, and it gets nothing.
+   * A session opened for requests never opens a WebSocket, nor the other way round.
+   */
+  const linkedKey = (
+    headers: ReadonlyArray<readonly [string, string]>,
+    purpose: RelaySessionPurpose,
+  ): Buffer | null => {
+    const phoneId = phoneIdOf(headers);
+    const pairing = phoneId ? options.phoneKey(phoneId) : null;
+    if (phoneId === undefined || pairing === null) return null;
+    const session = headerOf(headers, RELAY_SESSION_HEADER);
+    if (session === undefined) return usesSessions(phoneId) ? null : pairing;
+    return sessions.key(session, phoneId, pairing, purpose);
+  };
+
+  let refreshing: Promise<void> | null = null;
+  let refreshedAt = Number.NEGATIVE_INFINITY;
+  /** One account read at a time, and not again straight after one. */
+  const refreshPhones = (): Promise<void> => {
+    if (refreshing) return refreshing;
+    if (!options.refreshPhones || performance.now() - refreshedAt < PHONE_REFRESH_GAP_MS)
+      return Promise.resolve();
+    refreshedAt = performance.now();
+    refreshing = options
+      .refreshPhones()
+      .catch(() => undefined)
+      .finally(() => {
+        refreshing = null;
+      });
+    return refreshing;
   };
 
   const send = (frame: FromMac) => {
@@ -243,7 +330,114 @@ export function startRelayConnector(options: RelayConnectorOptions): RelayConnec
     send({ type: "ws-close", id, code: 1008, reason });
   };
 
+  /**
+   * A phone on the account asks for its pairing pass. A phone that signed in a moment ago may not
+   * be linked yet, so an unknown one makes this Mac read its account again before it is refused.
+   */
+  const answerPairingPass = async (frame: Extract<ToMac, { type: "http" }>) => {
+    const answer = (status: number, body: string) =>
+      send({
+        type: "http-response",
+        id: frame.id,
+        status,
+        headers: [["content-type", "application/json"]],
+        body,
+      });
+    let key = linkedKey(frame.headers, "http");
+    if (key === null) {
+      await refreshPhones();
+      key = linkedKey(frame.headers, "http");
+    }
+    if (key === null) return answer(401, NOT_LINKED);
+    // The ask must open under the phone's key and say what it is, before a pass is made. Opening
+    // alone is not enough: this Mac seals its own answers with the same key, and one of those sent
+    // back here would open too.
+    try {
+      const ask = JSON.parse(new TextDecoder().decode(openBytes(key, fromBase64(frame.body)))) as {
+        readonly ask?: unknown;
+      } | null;
+      if (ask?.ask !== PAIRING_PASS_ASK) return answer(400, NOT_SEALED);
+    } catch {
+      return answer(400, NOT_SEALED);
+    }
+    const unavailable: PairingPass = { refused: "unavailable" };
+    const phoneId = phoneIdOf(frame.headers);
+    const pass =
+      options.pairingPass && phoneId !== undefined
+        ? await options.pairingPass(phoneId).catch(() => unavailable)
+        : unavailable;
+    if ("refused" in pass)
+      return pass.refused === "not-on-account" ? answer(403, NOT_ON_ACCOUNT) : answer(503, NO_PASS);
+    answer(
+      200,
+      toBase64(sealBytes(key, encodeText(JSON.stringify({ credential: pass.credential })))),
+    );
+  };
+
+  /**
+   * Starts a session for a linked phone (relaySession.ts). Answered here; the server never sees it.
+   * A phone that signed in a moment ago may not be linked yet, so an unknown one makes this Mac read
+   * its account again before it is refused.
+   */
+  const answerSession = async (frame: Extract<ToMac, { type: "http" }>) => {
+    const answer = (status: number, body: string) =>
+      send({
+        type: "http-response",
+        id: frame.id,
+        status,
+        headers: [["content-type", "application/json"]],
+        body,
+      });
+    const phoneId = phoneIdOf(frame.headers);
+    if (phoneId === undefined) return answer(401, NOT_LINKED);
+    let pairing = options.phoneKey(phoneId);
+    if (pairing === null) {
+      await refreshPhones();
+      pairing = options.phoneKey(phoneId);
+    }
+    if (pairing === null) return answer(401, NOT_LINKED);
+    // The offer must open under the phone's pairing key, and be one this phone hasn't sent lately,
+    // before any work is done, so no one else can make this Mac compute or push the phone's
+    // sessions out, and a recent replay costs nothing.
+    let started: ReturnType<typeof answerRelaySession>;
+    let offerKey: string;
+    try {
+      const offer: unknown = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true }).decode(
+          openBytes(pairing, fromBase64(frame.body)),
+        ),
+      );
+      const x25519 = (offer as { readonly x25519?: unknown } | null)?.x25519;
+      if (typeof x25519 !== "string" || sessions.offerSeen(phoneId, x25519))
+        return answer(400, BAD_OFFER);
+      offerKey = x25519;
+      started = answerRelaySession({ phoneId, pairingKey: pairing, offer });
+    } catch {
+      return answer(400, BAD_OFFER);
+    }
+    sessions.recordOffer(phoneId, offerKey);
+    // Before the first session goes out, the phone is marked as one that uses sessions, so after a
+    // restart its pairing key alone still opens nothing. Not kept, no session.
+    if (!usesSessions(phoneId)) {
+      const kept = options.onSessionStarted
+        ? await options.onSessionStarted(phoneId).catch(() => false)
+        : true;
+      if (!kept) return answer(503, NO_PASS);
+      sessionPhones.add(phoneId);
+    }
+    sessions.add(started.answer.session, phoneId, started.key, pairing, started.purpose);
+    answer(200, toBase64(encodeText(JSON.stringify(started.answer))));
+  };
+
   const answerHttp = async (frame: Extract<ToMac, { type: "http" }>) => {
+    if (frame.method === "POST" && frame.path === RELAY_SESSION_PATH) {
+      await answerSession(frame);
+      return;
+    }
+    if (frame.method === "POST" && frame.path === PHONE_PAIRING_PATH) {
+      await answerPairingPass(frame);
+      return;
+    }
     const path = PHONE_METHODS.has(frame.method) ? phonePath(frame.path, "http") : null;
     if (path === null) {
       send({
@@ -255,7 +449,7 @@ export function startRelayConnector(options: RelayConnectorOptions): RelayConnec
       });
       return;
     }
-    const key = linkedKey(frame.headers);
+    const key = linkedKey(frame.headers, "http");
     if (key === null) {
       send({
         type: "http-response",
@@ -311,7 +505,8 @@ export function startRelayConnector(options: RelayConnectorOptions): RelayConnec
       send({ type: "ws-close", id: frame.id, code: 1008, reason: "not available remotely" });
       return;
     }
-    const key = linkedKey(frame.headers);
+    // A WebSocket's session is used once: the open stream keeps the key.
+    const key = linkedKey(frame.headers, "ws");
     if (key === null) {
       send({ type: "ws-close", id: frame.id, code: 1008, reason: "not linked" });
       return;

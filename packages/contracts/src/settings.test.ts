@@ -106,7 +106,7 @@ describe("custom model settings", () => {
   });
 });
 
-describe("ClaudeSettings auto-compaction", () => {
+describe("ClaudeSettings legacy fields", () => {
   it("persists the complete shadow-account scope through the settings patch", () => {
     const scope = {
       shadowHomePath: "/account",
@@ -117,31 +117,13 @@ describe("ClaudeSettings auto-compaction", () => {
       decodeServerSettingsPatch({ providers: { claudeAgent: scope } }).providers?.claudeAgent,
     ).toEqual(scope);
   });
-  it("uses Claude's default threshold when no override is configured", () => {
-    expect(decodeClaudeSettings({}).autoCompactWindow).toBe("");
-  });
-
-  it.each(["100000", "300000", "1000000"])(
-    "accepts a supported auto-compaction threshold: %s",
-    (value) => {
-      expect(decodeClaudeSettings({ autoCompactWindow: value }).autoCompactWindow).toBe(value);
-    },
-  );
-
-  it.each(["99999", "1000001", "300k", "invalid"])(
-    "rejects an unsupported auto-compaction threshold: %s",
-    (value) => {
-      expect(() => decodeClaudeSettings({ autoCompactWindow: value })).toThrow();
-    },
-  );
-
-  it("rejects an unsupported threshold at the settings patch boundary", () => {
+  it("ignores a stored auto-compaction window from older settings", () => {
+    expect(decodeClaudeSettings({ autoCompactWindow: "300000" })).not.toHaveProperty(
+      "autoCompactWindow",
+    );
     expect(() =>
       decodeServerSettingsPatch({ providers: { claudeAgent: { autoCompactWindow: "300k" } } }),
-    ).toThrow();
-    expect(
-      decodeServerSettingsPatch({ providers: { claudeAgent: { autoCompactWindow: "300000" } } }),
-    ).toBeDefined();
+    ).not.toThrow();
   });
 });
 

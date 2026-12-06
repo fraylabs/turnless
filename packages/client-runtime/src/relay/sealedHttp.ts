@@ -46,9 +46,17 @@ export const sealedHttpClient = (
     Effect.gen(function* () {
       const bytes = yield* bodyBytes(request);
       if (bytes === undefined) return request;
+      // The Mac opens the body and hands it to its own server under the type sent here, so the
+      // type stays the request's own. A form body relabelled as JSON is refused there (415), and
+      // the sign-in exchange (/oauth/token) is a form body.
+      const body = request.body;
+      const contentType =
+        "contentType" in body && typeof body.contentType === "string" && body.contentType.length > 0
+          ? body.contentType
+          : "application/json";
       return HttpClientRequest.setBody(
         request,
-        HttpBody.uint8Array(codec.seal(bytes), "application/json"),
+        HttpBody.uint8Array(codec.seal(bytes), contentType),
       );
     }),
   );
