@@ -1,0 +1,33 @@
+name: Turnless 0.0.601 supplemental second-account walk
+on:
+  push:
+    branches: [infra/2475-second-account-601]
+permissions:
+  contents: read
+jobs:
+  second-account:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Observe both second-account entry points in the signed app
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          cd qa
+          shasum -a 256 -c source.sha256
+          python3 -m venv "$RUNNER_TEMP/walk-env"
+          py="$RUNNER_TEMP/walk-env/bin/python"
+          "$py" -m pip install --quiet 'playwright==1.51.0'
+          "$py" download.py >/dev/null 2>&1
+          "$py" second-account.py fresh >/dev/null 2>&1
+      - name: Retain fixed-label evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: turnless-2475-second-account
+          path: ${{ runner.temp }}/turnless-2475/second-account-results.json
+          if-no-files-found: error
+          retention-days: 7
